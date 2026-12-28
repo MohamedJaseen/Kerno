@@ -3,11 +3,11 @@ package com.example.platform.user;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
 
-public interface UserRepository extends JpaRepository<User, UUID> {
+interface UserRepository extends Repository<User, UUID> {
 
     Optional<User> findByIdentityIssuerAndIdentityProviderId(String issuer, String subject);
 

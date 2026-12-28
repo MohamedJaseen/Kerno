@@ -1,4 +1,4 @@
-package com.example.platform.api;
+package com.example.platform.shared;
 
 import java.util.List;
 

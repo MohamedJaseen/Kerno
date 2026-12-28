@@ -22,24 +22,30 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
+import com.example.platform.audit.AuditLogContract;
+import com.example.platform.audit.AuditLogPort;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "spring.datasource.hikari.maximum-pool-size=2")
-class TenantApiTest {
+    properties = {"spring.datasource.hikari.maximum-pool-size=2", "management.server.port=0"})
+class TenantApiTest implements AuditLogContract {
     private static final String ORGS = "/api/v1/organizations";
     private static final String BASES = "/api/v1/knowledge-bases";
     private static final String INBOX = "/api/v1/invitations";
@@ -71,15 +77,60 @@ class TenantApiTest {
     }
 
     @LocalServerPort int port;
+    @LocalManagementPort int managementPort;
     @Autowired DataSource dataSource;
+    @Autowired AuditLogPort audit;
+    @Autowired PlatformTransactionManager transactions;
     private final JdbcTemplate owner = new JdbcTemplate(new DriverManagerDataSource(
         db.getJdbcUrl(), db.getUsername(), db.getPassword()));
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = new JsonMapper();
 
+    @Override
+    public AuditLogPort auditLog() {
+        return audit;
+    }
+
+    @Override
+    public Event newEvent() throws Exception {
+        String slug = "audit-" + UUID.randomUUID();
+        UUID org = UUID.fromString(createOrg(issuer.token(slug), slug));
+        UUID actor = owner.queryForObject("SELECT user_id FROM organization_members WHERE organization_id=?",
+            UUID.class, org);
+        return new Event(org, actor, "MEMBER_JOINED", "MEMBERSHIP", UUID.randomUUID());
+    }
+
+    @Override
+    public void inTransaction(Runnable work, boolean rollback) {
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            work.run();
+            if (rollback) status.setRollbackOnly();
+        });
+    }
+
+    @Override
+    public List<Event> eventsFor(UUID resourceId) {
+        return owner.query("""
+            SELECT organization_id, actor_id, action, resource_type, resource_id FROM audit_logs
+            WHERE resource_id = ?
+            """, (row, index) -> new Event(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                row.getString(3), row.getString(4), row.getObject(5, UUID.class)), resourceId);
+    }
+
     @Test
-    void authenticatesSignedAccessTokensAndExposesOnlyHealthAnonymously() throws Exception {
-        request("GET", "/actuator/health", null, null, null, 200);
+    void isolatesManagementFromTheApi() throws Exception {
+        assertThat(managementPort).isNotEqualTo(port);
+        HttpRequest probe = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/actuator/health"))
+            .GET().build();
+        var health = http.send(probe, HttpResponse.BodyHandlers.ofString());
+        assertThat(health.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(health.body()).get("status").asString()).isEqualTo("UP");
+        request("GET", "/actuator/health", null, null, null, 404);
+        request("GET", "/actuator/env", issuer.token("test"), null, null, 403);
+    }
+
+    @Test
+    void authenticatesSignedAccessTokens() throws Exception {
         request("GET", ORGS, null, null, null, 401);
         request("GET", ORGS, issuer.sign(issuer.claims("test").issuer("https://other.example")), null, null, 401);
         request("GET", ORGS, issuer.sign(issuer.claims("test").audience("other")), null, null, 401);

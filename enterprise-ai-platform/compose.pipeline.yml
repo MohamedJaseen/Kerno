@@ -1,0 +1,114 @@
+# Overlay for a fresh, self-contained deployment. The database has no host port.
+x-ai: &ai
+  image: nexamind-ai:local
+  restart: unless-stopped
+  networks: [internal]
+  read_only: true
+  tmpfs: ["/tmp:size=128m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1100m
+
+x-db: &db
+  DB_HOST: postgres
+  DB_NAME: ${POSTGRES_DB}
+
+x-s3: &s3
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+  S3_BUCKET: nexamind-originals
+
+x-broker: &broker
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: ${RABBITMQ_USER}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+
+services:
+  postgres:
+    ports: !reset []
+    networks: [internal]
+    environment:
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?Set RAG_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?Set WORKER_DB_PASSWORD}
+    volumes:
+      - ./infra/create-ai-roles.sql:/docker-entrypoint-initdb.d/02-create-ai-roles.sql:ro
+  minio:
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
+    entrypoint: ["minio", "server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    networks: [internal]
+    volumes: ["originals:/data"]
+    restart: unless-stopped
+  worker:
+    <<: *ai
+    command: ["python", "-m", "nexa.worker"]
+    environment:
+      <<: [*db, *s3, *broker]
+      DB_USER: nexamind_worker
+      DB_PASSWORD: ${WORKER_DB_PASSWORD}
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      minio: {condition: service_started}
+  rag:
+    <<: *ai
+    networks: [internal, model_egress]
+    environment:
+      <<: *db
+      DB_USER: nexamind_rag
+      DB_PASSWORD: ${RAG_DB_PASSWORD}
+      RAG_TOKEN: ${RAG_TOKEN:?Set RAG_TOKEN}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+  api:
+    image: eclipse-temurin:21-jre
+    user: "10001"
+    networks: [internal, default]
+    volumes:
+      - ./backend/target/enterprise-ai-platform-0.0.1-SNAPSHOT.jar:/app/api.jar:ro
+    command: ["java","-Xmx512m","-jar","/app/api.jar"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${SERVER_PORT:-8080}:8080"]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - 'exec 3<>/dev/tcp/127.0.0.1/8081; printf "GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3; grep -qm1 "^HTTP/1.1 200" <&3'
+      interval: 5s
+      timeout: 4s
+      start_period: 150s
+      retries: 12
+    environment:
+      <<: [*s3, *broker]
+      PIPELINE_ENABLED: "true"
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      API_DB_PASSWORD: ${API_DB_PASSWORD}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER}
+      OIDC_JWKS_URI: ${OIDC_JWKS_URI:?Set OIDC_JWKS_URI}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-nexamind-api}
+      DEMO_PUBLIC_KEY: ${DEMO_PUBLIC_KEY:-}
+      S3_CREATE_BUCKET: "true"
+      RAG_URL: http://rag:8000
+      RAG_TOKEN: ${RAG_TOKEN}
+      INPUT_USD_PER_MILLION: ${INPUT_USD_PER_MILLION:-0}
+      OUTPUT_USD_PER_MILLION: ${OUTPUT_USD_PER_MILLION:-0}
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_started}
+      rabbitmq: {condition: service_healthy}
+      rag: {condition: service_started}
+volumes:
+  originals:
+networks:
+  model_egress:

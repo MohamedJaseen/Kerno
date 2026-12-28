@@ -13,9 +13,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.access.AccessDeniedException;
 
-import com.example.platform.security.OrganizationAccessService;
+import com.example.platform.security.AuthorizationPolicy;
+import com.example.platform.shared.ResourceUnavailable;
 
 @ExtendWith(MockitoExtension.class)
 class DocumentAccessServiceTest {
@@ -24,7 +24,7 @@ class DocumentAccessServiceTest {
     private DocumentRepository documents;
 
     @Mock
-    private OrganizationAccessService organizationAccess;
+    private AuthorizationPolicy organizationAccess;
 
     @InjectMocks
     private DocumentAccessService service;
@@ -56,6 +56,6 @@ class DocumentAccessServiceTest {
 
         when(documents.findByOrganizationIdAndId(organizationId, documentId)).thenReturn(Optional.empty());
 
-        assertThrows(AccessDeniedException.class, () -> service.getDocument(organizationId, userId, documentId));
+        assertThrows(ResourceUnavailable.class, () -> service.getDocument(organizationId, userId, documentId));
     }
 }

@@ -3,9 +3,9 @@ package com.example.platform.document;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.Repository;
 
-public interface DocumentRepository extends JpaRepository<Document, UUID> {
+interface DocumentRepository extends Repository<Document, UUID> {
 
     Optional<Document> findByOrganizationIdAndId(UUID organizationId, UUID documentId);
 }

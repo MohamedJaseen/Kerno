@@ -2,21 +2,21 @@ package com.example.platform.document;
 
 import java.util.UUID;
 
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.example.platform.security.OrganizationAccessService;
+import com.example.platform.security.AuthorizationPolicy;
+import com.example.platform.shared.ResourceUnavailable;
 
 @Service
 public class DocumentAccessService {
 
     private final DocumentRepository documents;
-    private final OrganizationAccessService organizationAccess;
+    private final AuthorizationPolicy organizationAccess;
 
     public DocumentAccessService(
         DocumentRepository documents,
-        OrganizationAccessService organizationAccess
+        AuthorizationPolicy organizationAccess
     ) {
         this.documents = documents;
         this.organizationAccess = organizationAccess;
@@ -28,6 +28,6 @@ public class DocumentAccessService {
 
         return documents
             .findByOrganizationIdAndId(organizationId, documentId)
-            .orElseThrow(() -> new AccessDeniedException("Document not found or access denied"));
+            .orElseThrow(ResourceUnavailable::new);
     }
 }

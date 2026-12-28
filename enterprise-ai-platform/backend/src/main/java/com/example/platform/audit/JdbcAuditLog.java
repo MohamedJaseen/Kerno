@@ -8,13 +8,14 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Component
-public class AuditLog {
+class JdbcAuditLog implements AuditLogPort {
     private final JdbcClient jdbc;
 
-    public AuditLog(JdbcClient jdbc) {
+    JdbcAuditLog(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(UUID organizationId, UUID actor, String action, String resourceType, UUID resourceId) {
         jdbc.sql("""

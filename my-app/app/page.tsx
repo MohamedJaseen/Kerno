@@ -1,69 +1,109 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+import { useMemo, useState } from "react";
+import { Client, Entity } from "./client";
+import { Workspace } from "./workspace";
+
+type Invite = { id: string; organizationName: string; role: string };
+
+function Brand() {
+  return <div className="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden>
+      <rect width="32" height="32" fill="currentColor" rx="9"/>
+      <path d="M8 23V9l16 14V9M16 6v8m0 4v8" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/>
+    </svg>NexaMind <small>AI</small>
+  </div>;
+}
+
+function SignIn({ connect }: { connect: (token: string, orgs: Entity[]) => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return <main className="login">
+    <section className="intro">
+      <Brand/>
+      <div>
+        <span className="eyebrow">Knowledge workspace</span>
+        <h1>Answers with<br/>the evidence<br/><em>in reach.</em></h1>
+        <p>Search private documents and follow each answer back to the page it came from.</p>
+      </div>
+      <div className="lines" aria-hidden>{Array.from({length: 16}, (_, n) =>
+        <i key={n} style={{transform: `rotate(${n * 3}deg) translateY(${n * 5}px)`}}/>)}</div>
+    </section>
+    <section className="signin"><form onSubmit={async e => {
+      e.preventDefault();
+      const token = String(new FormData(e.currentTarget).get("token")).trim();
+      setError(""); setBusy(true);
+      try { connect(token, await new Client(token).all<Entity>("/organizations")); }
+      catch (err) { setError((err as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <span className="eyebrow">Secure access</span><h2>Open your workspace</h2>
+      <p>Use an access token from your organization’s identity provider or your local demo.</p>
+      <label htmlFor="token">Access token</label>
+      <input id="token" type="password" autoComplete="off" name="token" placeholder="Paste your access token" required/>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button disabled={busy}>{busy ? "Connecting…" : "Continue  →"}</button>
+      <small>Your token stays in this tab’s memory. Refreshing signs you out.</small>
+    </form></section>
+  </main>;
+}
+
+function Home({ token, initial, logout }: { token: string; initial: Entity[]; logout: () => void }) {
+  const api = useMemo(() => new Client(token), [token]);
+  const [orgs, setOrgs] = useState(initial);
+  const [org, setOrg] = useState(initial[0]?.id ?? "");
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [manage, setManage] = useState(!org);
+  const [error, setError] = useState("");
+  async function run(fn: () => Promise<void>) {
+    setError("");
+    try { await fn(); } catch (e) { setError((e as Error).message); }
+  }
+  return <>
+    <header><Brand/><div className="row">
+      {org && <select aria-label="Organization" value={org} onChange={e => setOrg(e.target.value)}>
+        {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>}
+      <button className="quiet" onClick={() => {setManage(!manage); setError("");}}>
+        {manage && org ? "Back to workspace" : "Organizations"}
+      </button>
+      <button className="quiet" onClick={logout}>Sign out</button>
+    </div></header>
+    {manage || !org ? <main className="setup">
+      <span className="eyebrow">Organizations</span><h2>Join or create a workspace</h2>
+      <button className="outline" onClick={() => run(async () => {
+        const rows = await api.all<Invite>("/invitations");
+        setInvites(rows);
+        if (!rows.length) setError("No invitations are waiting for you.");
+      })}>Check invitations</button>
+      {invites.map(i => <div className="row" key={i.id}>{i.organizationName}
+        <button onClick={() => run(async () => {
+          const path = `/invitations/${i.id}/accept`;
+          await api.request(path,"POST");
+          const rows = await api.all<Entity>("/organizations");
+          setOrgs(rows); setOrg(rows.find(o => !orgs.some(old => old.id===o.id))?.id ?? rows[0].id);
+          setInvites([]); setManage(false);
+        })}>Accept invitation</button></div>)}
+      <hr/>
+      <form onSubmit={e => {
+        e.preventDefault();
+        const body = Object.fromEntries(new FormData(e.currentTarget));
+        run(async () => {
+          const created = await api.request<Entity>("/organizations","POST",body);
+          setOrgs([...orgs,created]); setOrg(created.id); setManage(false);
+        });
+      }}>
+        <label>Organization name<input name="name" placeholder="Northstar Labs" required maxLength={200}/></label>
+        <label>Unique slug<input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={100} placeholder="northstar-labs" required/></label>
+        <button>Create organization</button>
+      </form>
+      {error && <p role="status" className="error">{error}</p>}
+    </main> : <Workspace key={org} token={token} org={org}/>}
+  </>;
+}
+
+export default function Page() {
+  const [session, setSession] = useState<{token: string; orgs: Entity[]}>();
+  return session ? <Home token={session.token} initial={session.orgs} logout={() => setSession(undefined)}/>
+    : <SignIn connect={(token, orgs) => setSession({token, orgs})}/>;
 }

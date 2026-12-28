@@ -13,12 +13,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import com.example.platform.membership.domain.MembershipStatus;
+import com.example.platform.membership.domain.Role;
+
 @Entity
 @Table(
     name = "organization_members",
     uniqueConstraints = @UniqueConstraint(columnNames = {"organization_id", "user_id"})
 )
-public class OrganizationMember {
+class OrganizationMember {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -30,8 +33,9 @@ public class OrganizationMember {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false)
-    private String role;
+    private Role role;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)
@@ -43,7 +47,7 @@ public class OrganizationMember {
     public OrganizationMember() {
     }
 
-    public static OrganizationMember active(UUID organizationId, UUID userId, String role) {
+    static OrganizationMember active(UUID organizationId, UUID userId, Role role) {
         OrganizationMember member = new OrganizationMember();
         member.organizationId = organizationId;
         member.userId = userId;
@@ -57,43 +61,7 @@ public class OrganizationMember {
         return id;
     }
 
-    public UUID getOrganizationId() {
-        return organizationId;
-    }
-
-    public void setOrganizationId(UUID organizationId) {
-        this.organizationId = organizationId;
-    }
-
-    public UUID getUserId() {
-        return userId;
-    }
-
-    public void setUserId(UUID userId) {
-        this.userId = userId;
-    }
-
-    public String getRole() {
+    public Role getRole() {
         return role;
-    }
-
-    public void setRole(String role) {
-        this.role = role;
-    }
-
-    public MembershipStatus getStatus() {
-        return status;
-    }
-
-    public void setStatus(MembershipStatus status) {
-        this.status = status;
-    }
-
-    public OffsetDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(OffsetDateTime createdAt) {
-        this.createdAt = createdAt;
     }
 }

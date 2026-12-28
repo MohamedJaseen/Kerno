@@ -1,6 +1,10 @@
 package com.example.platform.security;
 
 import java.util.List;
+import java.security.KeyFactory;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
 
 import jakarta.servlet.DispatcherType;
 
@@ -41,8 +45,19 @@ class ApiSecurity {
     @Bean
     JwtDecoder jwtDecoder(@Value("${nexamind.auth.issuer}") String issuer,
                           @Value("${nexamind.auth.jwk-set-uri}") String keys,
-                          @Value("${nexamind.auth.audience}") String audience) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(keys).build();
+                          @Value("${nexamind.auth.audience}") String audience,
+                          @Value("${DEMO_PUBLIC_KEY:}") String demoKey) throws java.security.GeneralSecurityException {
+        NimbusJwtDecoder decoder;
+        if (!demoKey.isBlank()) {
+            if (!issuer.equals("http://localhost/nexamind-demo")) {
+                throw new IllegalArgumentException("Demo keys require the local demo issuer");
+            }
+            var spec = new X509EncodedKeySpec(Base64.getDecoder().decode(demoKey));
+            var rsa = (RSAPublicKey) KeyFactory.getInstance("RSA").generatePublic(spec);
+            decoder = NimbusJwtDecoder.withPublicKey(rsa).build();
+        } else {
+            decoder = NimbusJwtDecoder.withJwkSetUri(keys).build();
+        }
         JwtTimestampValidator timestamps = new JwtTimestampValidator();
         timestamps.setAllowEmptyExpiryClaim(false);
         decoder.setJwtValidator(JwtValidators.createDefaultWithValidators(List.of(

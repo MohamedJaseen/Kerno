@@ -1,8 +1,14 @@
 # NexaMind AI
 
-## Sessions 1–2 · Organizations, membership and knowledge bases
+## Session 3 · Private documents and question answering
+
+The [local demo](DEMO.md) connects the Next.js workspace, Spring Boot API, Python ingestion worker and FastAPI retrieval service. It includes private object storage, asynchronous indexing, page-level evidence, role-based sharing and revocation. The default answer mode extracts an exact passage. A compatible chat model can be enabled explicitly.
+
+## Organizations, membership and knowledge bases
 
 This Spring Boot service registers organizations, manages invitations and members, and organizes knowledge bases. It uses Java 21, Spring Security, Spring Data JPA, Flyway and PostgreSQL 16 with pgvector. An external OIDC provider authenticates people. The API stores organization roles in PostgreSQL.
+
+See [Architecture and module boundaries](ARCHITECTURE.md) for component ownership, security boundaries, current implementation status and provider contracts.
 
 ### Run the isolated end-to-end tests
 
@@ -13,11 +19,13 @@ cd backend
 mvn verify
 ```
 
-No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V8. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises concurrent invitation acceptance and simultaneous administrator removals. Docker is required for these checks.
+No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V10. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises concurrent invitation acceptance and simultaneous administrator removals. Docker is required for these checks.
 
-### Run against a persistent development database
+### Run the core API against a persistent development database
 
-1. From `enterprise-ai-platform`, copy `.env.example` to `.env` **only if the file does not already exist**. For an existing installation preserve its database settings and add the missing variables. Set distinct random `POSTGRES_PASSWORD`, `API_DB_PASSWORD` and `RABBITMQ_PASSWORD` values. Compose validates all three even if you start only PostgreSQL. Keep `.env` private. Use simple unquoted values compatible with both Compose and Java properties.
+This profile has `PIPELINE_ENABLED=false` by default. For document APIs use the separate stack described in [DEMO.md](DEMO.md). Its service roles must exist before V9 runs.
+
+1. From `enterprise-ai-platform`, copy `.env.example` to `.env` **only if the file does not already exist**. For an existing installation preserve its database settings and add the missing variables. Set distinct random `POSTGRES_PASSWORD`, `API_DB_PASSWORD`, `REDIS_PASSWORD` and `RABBITMQ_PASSWORD` values. Keep `.env` private. Use simple unquoted values compatible with both Compose and Java properties.
 2. Configure `OIDC_ISSUER` (exact issuer URL), `OIDC_JWKS_URI` (the provider's public signing key endpoint) and `OIDC_AUDIENCE` (a dedicated API audience, default `nexamind-api`). Use HTTPS. Configure the provider to issue RS256 JWT **access tokens** with `iss`, `aud`, `sub` and `exp`. The invitation inbox and acceptance require `email` and boolean `email_verified: true`. First-time registration through organization creation or invitation acceptance also requires `name`. The application never handles user passwords.
 3. Run `docker compose up -d --wait postgres`. The default host port is `5433`; the container listens on `5432`. `DB_URL` overrides the derived JDBC URL if present.
 4. **Only for a database volume initialized before session 1:** back up the database first. The container runs init scripts only on a fresh volume. After recreating the container with the updated Compose settings, run the following once if the `nexamind_api` role does not exist:
@@ -27,7 +35,9 @@ No `.env`, hosted identity provider or existing database is required. Testcontai
    ```
 
    V7 leaves earlier `users` rows without an issuer. Verify these identities with the provider before assigning `identity_issuer` to existing subjects. Email alone cannot claim an account.
-5. In `backend`, run `mvn spring-boot:run`. Flyway connects as `POSTGRES_USER` for migrations; application queries run as `nexamind_api`, a separate role without superuser or `BYPASSRLS` privileges. Check `GET http://127.0.0.1:8080/actuator/health`. In production run migrations separately, set `SPRING_FLYWAY_ENABLED=false` on the API and keep migration credentials out of its environment.
+5. In `backend`, run `mvn spring-boot:run`. Flyway connects as `POSTGRES_USER` for migrations; application queries run as `nexamind_api`, a separate role without superuser or `BYPASSRLS` privileges. The API listens on `SERVER_PORT` (default `8080`). Health is available only on loopback at `GET http://127.0.0.1:8081/actuator/health`; keep `MANAGEMENT_PORT` distinct from the API port. In production run migrations separately, set `SPRING_FLYWAY_ENABLED=false` on the API and keep migration credentials out of its environment.
+
+Redis and RabbitMQ are optional for the current API. To run them use `docker compose up -d --wait redis rabbitmq` from `enterprise-ai-platform`. They are accessible only on the internal Compose network. Redis requires `REDIS_PASSWORD`. Verify it with `docker compose exec redis redis-cli ping`. After changes to port bindings or credentials use `docker compose up` to recreate affected containers; `docker start` reuses the old configuration. Preserve the named data volumes.
 
 ### Try the API
 
@@ -105,6 +115,6 @@ Names are nonblank and limited to 200 characters. Slugs use lowercase letters or
 
 Invalid input returns `400`, absent or invalid credentials `401`, and insufficient privileges `403`. Missing and inaccessible resources both return `404`. Registration conflicts return `409`. API validation and business errors use HTTP problem details. Responses include a server-generated `X-Request-Id` for correlating request logs.
 
-### Next session
+### Scope remaining
 
-The next suggested increment is secure document upload and metadata access, including document-level authorization, storage and explicit runtime grants. The existing document membership check alone is insufficient. There are no public document or RAG endpoints yet. Ingestion, retrieval, AI answers, usage reporting and the UI remain future work.
+Side-by-side version comparison, structured table extraction, individual grant management, production browser OIDC sign-in, operational dashboards and production deployment hardening remain future work.

@@ -9,7 +9,10 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 
-public interface OrganizationMemberRepository extends Repository<OrganizationMember, UUID> {
+import com.example.platform.membership.domain.MembershipStatus;
+import com.example.platform.membership.domain.Role;
+
+interface OrganizationMemberRepository extends Repository<OrganizationMember, UUID> {
 
     OrganizationMember save(OrganizationMember member);
 
@@ -54,7 +57,7 @@ public interface OrganizationMemberRepository extends Repository<OrganizationMem
 
     @Query("""
         select count(m) > 0 from OrganizationMember m
-        where m.organizationId = :org and m.id <> :id and m.role = 'ORG_ADMIN' and m.status = ACTIVE
+        where m.organizationId = :org and m.id <> :id and m.role = ORG_ADMIN and m.status = ACTIVE
         """)
     boolean hasOtherActiveAdmin(UUID org, UUID id);
 
@@ -63,7 +66,7 @@ public interface OrganizationMemberRepository extends Repository<OrganizationMem
         update OrganizationMember m set m.role = :role, m.status = :status
         where m.organizationId = :org and m.id = :id
         """)
-    int updateMember(UUID org, UUID id, String role, MembershipStatus status);
+    int updateMember(UUID org, UUID id, Role role, MembershipStatus status);
 
     @Modifying
     @Query("delete from OrganizationMember m where m.organizationId = :org and m.id = :id")

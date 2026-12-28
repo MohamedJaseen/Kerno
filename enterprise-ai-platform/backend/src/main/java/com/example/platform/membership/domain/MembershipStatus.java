@@ -1,4 +1,4 @@
-package com.example.platform.membership;
+package com.example.platform.membership.domain;
 
 public enum MembershipStatus {
     ACTIVE,

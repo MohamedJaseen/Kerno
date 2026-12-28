@@ -2,29 +2,26 @@ package com.example.platform.knowledge;
 
 import java.util.UUID;
 
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import com.example.platform.api.Results;
-import com.example.platform.audit.AuditLog;
-import com.example.platform.security.OrganizationAccessService;
+import com.example.platform.audit.AuditLogPort;
+import com.example.platform.security.AuthorizationPolicy;
+import com.example.platform.shared.ResourceUnavailable;
+import com.example.platform.shared.Results;
 import com.example.platform.user.CurrentUser;
 
 @Service
 @Transactional(readOnly = true)
 class KnowledgeBaseService {
     private final KnowledgeBaseRepository bases;
-    private final OrganizationAccessService access;
+    private final AuthorizationPolicy access;
     private final CurrentUser current;
-    private final AuditLog audit;
+    private final AuditLogPort audit;
 
-    KnowledgeBaseService(KnowledgeBaseRepository bases, OrganizationAccessService access,
-                         CurrentUser current, AuditLog audit) {
+    KnowledgeBaseService(KnowledgeBaseRepository bases, AuthorizationPolicy access,
+                         CurrentUser current, AuditLogPort audit) {
         this.bases = bases;
         this.access = access;
         this.current = current;
@@ -65,19 +62,14 @@ class KnowledgeBaseService {
     public void delete(UUID organizationId, UUID id) {
         UUID actor = current.requireId();
         access.requireAdmin(organizationId, actor);
-        try {
-            // The documents FK also protects against concurrent uploads.
-            if (bases.deleteInOrganization(organizationId, id) == 0) {
-                throw new AccessDeniedException("Knowledge base unavailable");
-            }
-        } catch (DataIntegrityViolationException ex) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Knowledge base is not empty");
+        if (!bases.deleteEmpty(organizationId, id)) {
+            throw new ResourceUnavailable();
         }
         audit.record(organizationId, actor, "KNOWLEDGE_BASE_DELETED", "KNOWLEDGE_BASE", id);
     }
 
     private KnowledgeBase find(UUID organizationId, UUID id) {
         return bases.findByOrganizationIdAndId(organizationId, id)
-            .orElseThrow(() -> new AccessDeniedException("Knowledge base unavailable"));
+            .orElseThrow(ResourceUnavailable::new);
     }
 }

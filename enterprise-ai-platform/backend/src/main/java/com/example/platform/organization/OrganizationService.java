@@ -4,30 +4,28 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import com.example.platform.api.Results;
-import com.example.platform.audit.AuditLog;
-import com.example.platform.membership.OrganizationMember;
-import com.example.platform.membership.OrganizationMemberRepository;
-import com.example.platform.security.OrganizationAccessService;
+import com.example.platform.audit.AuditLogPort;
+import com.example.platform.membership.FoundingMembership;
+import com.example.platform.security.AuthorizationPolicy;
+import com.example.platform.shared.Conflict;
+import com.example.platform.shared.ResourceUnavailable;
+import com.example.platform.shared.Results;
 import com.example.platform.user.CurrentUser;
 
 @Service
 @Transactional(readOnly = true)
 class OrganizationService {
     private final OrganizationRepository organizations;
-    private final OrganizationMemberRepository members;
-    private final OrganizationAccessService access;
+    private final FoundingMembership members;
+    private final AuthorizationPolicy access;
     private final CurrentUser current;
-    private final AuditLog audit;
+    private final AuditLogPort audit;
 
-    OrganizationService(OrganizationRepository organizations, OrganizationMemberRepository members,
-                        OrganizationAccessService access, CurrentUser current, AuditLog audit) {
+    OrganizationService(OrganizationRepository organizations, FoundingMembership members,
+                        AuthorizationPolicy access, CurrentUser current, AuditLogPort audit) {
         this.organizations = organizations;
         this.members = members;
         this.access = access;
@@ -40,9 +38,9 @@ class OrganizationService {
         UUID actor = current.registerIfNeeded();
         UUID id = UUID.randomUUID();
         if (organizations.register(id, name.strip(), slug) == 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Organization slug unavailable");
+            throw new Conflict("Organization slug unavailable");
         }
-        members.save(OrganizationMember.active(id, actor, "ORG_ADMIN"));
+        members.appointFounder(id, actor);
         audit.record(id, actor, "ORGANIZATION_CREATED", "ORGANIZATION", id);
         return new OrganizationView(id, name.strip(), slug);
     }
@@ -70,6 +68,6 @@ class OrganizationService {
 
     private Organization active(UUID id) {
         return organizations.findByIdAndStatus(id, "ACTIVE")
-            .orElseThrow(() -> new AccessDeniedException("Organization unavailable"));
+            .orElseThrow(ResourceUnavailable::new);
     }
 }
