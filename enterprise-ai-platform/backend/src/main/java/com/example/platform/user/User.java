@@ -24,7 +24,10 @@ public class User {
     @Column(name = "name", nullable = false)
     private String name;
 
-    @Column(name = "identity_provider_id", unique = true)
+    @Column(name = "identity_issuer")
+    private String identityIssuer;
+
+    @Column(name = "identity_provider_id")
     private String identityProviderId;
 
     @Column(name = "created_at", nullable = false)

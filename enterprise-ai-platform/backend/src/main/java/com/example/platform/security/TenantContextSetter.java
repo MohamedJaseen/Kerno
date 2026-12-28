@@ -24,4 +24,12 @@ public class TenantContextSetter {
             .setParameter("tenantId", authorizedOrganizationId.toString())
             .getSingleResult();
     }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void setInvitee(String verifiedEmail) {
+        entityManager
+            .createNativeQuery("SELECT set_config('app.invitee_email', :email, true)")
+            .setParameter("email", verifiedEmail)
+            .getSingleResult();
+    }
 }

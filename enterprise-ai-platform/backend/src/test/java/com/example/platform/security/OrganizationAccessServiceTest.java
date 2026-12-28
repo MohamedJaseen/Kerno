@@ -2,6 +2,8 @@ package com.example.platform.security;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
@@ -24,6 +26,9 @@ class OrganizationAccessServiceTest {
     @Mock
     private OrganizationMemberRepository memberships;
 
+    @Mock
+    private TenantContextSetter tenant;
+
     @InjectMocks
     private OrganizationAccessService service;
 
@@ -40,6 +45,7 @@ class OrganizationAccessServiceTest {
             .thenReturn(Optional.of(member));
 
         assertEquals(member, service.requireActiveMembership(organizationId, userId));
+        verify(tenant).setTenant(organizationId);
     }
 
     @Test
@@ -51,5 +57,6 @@ class OrganizationAccessServiceTest {
             .thenReturn(Optional.empty());
 
         assertThrows(AccessDeniedException.class, () -> service.requireActiveMembership(organizationId, userId));
+        verifyNoInteractions(tenant);
     }
 }

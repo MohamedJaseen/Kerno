@@ -43,6 +43,16 @@ public class OrganizationMember {
     public OrganizationMember() {
     }
 
+    public static OrganizationMember active(UUID organizationId, UUID userId, String role) {
+        OrganizationMember member = new OrganizationMember();
+        member.organizationId = organizationId;
+        member.userId = userId;
+        member.role = role;
+        member.status = MembershipStatus.ACTIVE;
+        member.createdAt = OffsetDateTime.now();
+        return member;
+    }
+
     public UUID getId() {
         return id;
     }

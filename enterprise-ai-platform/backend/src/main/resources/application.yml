@@ -1,18 +1,31 @@
 server:
   port: ${SERVER_PORT:8080}
 
+logging:
+  pattern:
+    correlation: "[%X{requestId:-}] "
+
 spring:
   config:
     import: optional:file:../.env[.properties]
   application:
-    name: enterprise-ai-platform
+    name: nexamind-api
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  mvc:
+    problemdetails:
+      enabled: true
   datasource:
-    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5433/Enterprise-Ai-Platform}
-    username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD}
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_PORT:5433}/${POSTGRES_DB:nexamind}}
+    username: nexamind_api
+    password: ${API_DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   flyway:
     enabled: true
+    url: ${spring.datasource.url}
+    user: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
     locations: classpath:db/migration
   jpa:
     hibernate:
@@ -22,3 +35,9 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+
+nexamind:
+  auth:
+    issuer: ${OIDC_ISSUER}
+    jwk-set-uri: ${OIDC_JWKS_URI}
+    audience: ${OIDC_AUDIENCE:nexamind-api}

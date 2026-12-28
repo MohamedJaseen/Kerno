@@ -1,0 +1,3 @@
+\set ON_ERROR_STOP on
+\getenv password API_DB_PASSWORD
+CREATE ROLE nexamind_api LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
