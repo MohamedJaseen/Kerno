@@ -236,6 +236,27 @@ class TenantApiTest {
     }
 
     @Test
+    void failedOnboardingPreservesTheInvitationAndExistingAccountsCanJoinAgain() throws Exception {
+        String admin = issuer.token("publisher");
+        String invitee = issuer.token("reader");
+        String first = createOrg(admin, "publication");
+        String second = createOrg(admin, "archive");
+        String invitation = invite(admin, first, "reader", "MEMBER");
+        String accept = INBOX + "/" + invitation + "/accept";
+        String incomplete = issuer.sign(issuer.claims("reader").claim("name", ""));
+        request("POST", accept, incomplete, null, null, 403);
+        assertThat(owner.queryForList("SELECT action FROM audit_logs WHERE resource_id=?", String.class,
+            UUID.fromString(invitation))).containsExactly("INVITATION_CREATED");
+        JsonNode firstMember = request("POST", accept, invitee, null, null, 201);
+        String next = invite(admin, second, "reader", "ORG_ADMIN");
+        JsonNode secondMember = request("POST", INBOX + "/" + next + "/accept", invitee, null, null, 201);
+        assertThat(secondMember.get("userId")).isEqualTo(firstMember.get("userId"));
+        assertThat(secondMember.get("id")).isNotEqualTo(firstMember.get("id"));
+        request("GET", ORGS + "/" + first + "/members", invitee, null, null, 403);
+        request("GET", ORGS + "/" + second + "/members", invitee, null, null, 200);
+    }
+
+    @Test
     void expiryRevocationAndAccountMismatchProtectTheInbox() throws Exception {
         String admin = issuer.token("sender");
         String recipient = issuer.token("recipient");

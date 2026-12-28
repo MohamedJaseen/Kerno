@@ -50,10 +50,20 @@ public class CurrentUser {
         }
         String normalized = email.toLowerCase(Locale.ROOT);
         // A returning identity and its verified mailbox must still name the same account.
-        if (!findId().equals(users.findByEmail(normalized).map(User::getId))) {
+        if (!users.matchesMailbox(jwt.getClaimAsString("iss"), jwt.getSubject(), normalized)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account email mismatch");
         }
         return normalized;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID registerInvitee(String verifiedEmail) {
+        UUID id = registerIfNeeded();
+        // An initial registration in another organization may have won the race.
+        if (!users.existsByIdAndEmail(id, verifiedEmail)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account email mismatch");
+        }
+        return id;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

@@ -85,7 +85,7 @@ class MembershipService {
         if (!invitations.consume(org, id, email)) {
             throw unavailable();
         }
-        UUID actor = current.registerIfNeeded();
+        UUID actor = current.registerInvitee(email);
         if (members.hasMember(org, email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Membership already exists");
         }

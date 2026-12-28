@@ -1,8 +1,8 @@
 # NexaMind AI
 
-## Session 1 · Organization and knowledge-base API
+## Sessions 1–2 · Organizations, membership and knowledge bases
 
-This Spring Boot service registers organizations and manages knowledge bases. It uses Java 21, Spring Security, Spring Data JPA, Flyway and PostgreSQL 16 with pgvector. An external OIDC provider authenticates people. The API stores organization roles in PostgreSQL.
+This Spring Boot service registers organizations, manages invitations and members, and organizes knowledge bases. It uses Java 21, Spring Security, Spring Data JPA, Flyway and PostgreSQL 16 with pgvector. An external OIDC provider authenticates people. The API stores organization roles in PostgreSQL.
 
 ### Run the isolated end-to-end tests
 
@@ -13,12 +13,12 @@ cd backend
 mvn verify
 ```
 
-No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V7. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. Docker is required for these checks.
+No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V8. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises concurrent invitation acceptance and simultaneous administrator removals. Docker is required for these checks.
 
 ### Run against a persistent development database
 
 1. From `enterprise-ai-platform`, copy `.env.example` to `.env` **only if the file does not already exist**. For an existing installation preserve its database settings and add the missing variables. Set distinct random `POSTGRES_PASSWORD`, `API_DB_PASSWORD` and `RABBITMQ_PASSWORD` values. Compose validates all three even if you start only PostgreSQL. Keep `.env` private. Use simple unquoted values compatible with both Compose and Java properties.
-2. Configure `OIDC_ISSUER` (exact issuer URL), `OIDC_JWKS_URI` (the provider's public signing key endpoint) and `OIDC_AUDIENCE` (a dedicated API audience, default `nexamind-api`). Use HTTPS. Configure the provider to issue RS256 JWT **access tokens** with `iss`, `aud`, `sub` and `exp`. The initial organization registration also requires `email`, boolean `email_verified: true` and `name`. The application never handles user passwords.
+2. Configure `OIDC_ISSUER` (exact issuer URL), `OIDC_JWKS_URI` (the provider's public signing key endpoint) and `OIDC_AUDIENCE` (a dedicated API audience, default `nexamind-api`). Use HTTPS. Configure the provider to issue RS256 JWT **access tokens** with `iss`, `aud`, `sub` and `exp`. The invitation inbox and acceptance require `email` and boolean `email_verified: true`. First-time registration through organization creation or invitation acceptance also requires `name`. The application never handles user passwords.
 3. Run `docker compose up -d --wait postgres`. The default host port is `5433`; the container listens on `5432`. `DB_URL` overrides the derived JDBC URL if present.
 4. **Only for a database volume initialized before session 1:** back up the database first. The container runs init scripts only on a fresh volume. After recreating the container with the updated Compose settings, run the following once if the `nexamind_api` role does not exist:
 
@@ -48,6 +48,35 @@ curl -i "$API/knowledge-bases?page=0&size=20" \
   -H "Authorization: Bearer $TOKEN" -H "X-Organization-Id: $ORG_ID"
 ```
 
+### Invite and onboard a teammate
+
+Invitations appear in an **in-app inbox**. No mail is sent. Use a second signed-in identity for `TEAMMATE_TOKEN`, and substitute its verified email below. The invitation is valid for seven days. It grants no access until accepted.
+
+```sh
+curl -i "$API/organizations/$ORG_ID/members" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"email":"teammate@example.org","role":"MEMBER"}'
+
+curl -i "$API/invitations" -H "Authorization: Bearer $TEAMMATE_TOKEN"
+INVITATION_ID='<id from the inbox>'
+curl -i -X POST "$API/invitations/$INVITATION_ID/accept" \
+  -H "Authorization: Bearer $TEAMMATE_TOKEN"
+
+# The membership id comes from acceptance or the administrator's member list.
+MEMBER_ID='<membership UUID>'
+curl -i -X PATCH "$API/organizations/$ORG_ID/members/$MEMBER_ID" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"role":"ORG_ADMIN"}'
+```
+
+The service matches the verified mailbox case-insensitively. For an existing account the mailbox must still belong to the same `(issuer, subject)`. The inbox is scoped by verified email in both application queries and PostgreSQL row security. Membership is created only during acceptance. An existing membership, including a suspended one, blocks an invitation. Duplicate pending invitations return `409`; revoke the original before changing its proposed role. Expired invitations disappear from lists and can be replaced. An invitation UUID alone cannot authorize acceptance.
+
+### Membership safeguards
+
+- Only active organization admins can inspect the member roster and outstanding invitations, invite people, change roles or membership status, or remove members. The two roles are `MEMBER` and `ORG_ADMIN`.
+- Suspending a member blocks subsequent organization requests, including those with previously issued tokens. Reactivation restores the assigned role. Removing a member deletes that organization's membership and preserves the user account. Rejoining requires a new invitation.
+- Membership changes lock the organization row, then recheck authorization and the last-admin rule. Removing, demoting or suspending the last active admin returns `409`. When an admin loses active admin privileges, the service revokes their pending invitations in that organization.
+- Invitation creation, acceptance and revocation, joining, promotion, demotion, suspension, reactivation and removal write audit events in the same transaction. An unchanged patch emits no event.
+
 ### API contract
 
 All routes below use `/api/v1` and require a bearer token. Every knowledge-base request requires the `X-Organization-Id` UUID header. The server checks active membership and organization status before setting the PostgreSQL tenant context for the current transaction. Queries also include the organization ID. Changing the header cannot grant membership.
@@ -58,16 +87,24 @@ All routes below use `/api/v1` and require a bearer token. Every knowledge-base 
 | `GET /organizations` | Authenticated | Lists active memberships' organizations. New accounts see an empty list. |
 | `GET /organizations/{id}` | Active member | Returns `{id,name,slug}`. |
 | `PATCH /organizations/{id}` | Organization admin | `{name}` renames the organization. Slugs are immutable. |
+| `POST /organizations/{id}/members` | Organization admin | `{email,role}` → `201` with the pending invitation. |
+| `GET /organizations/{id}/members` | Organization admin | Paginated roster with membership `id`, `userId`, `name`, `email`, `role` and `status`. |
+| `PATCH /organizations/{id}/members/{memberId}` | Organization admin | Supply `role`, `status` (`ACTIVE` or `SUSPENDED`), or both. |
+| `DELETE /organizations/{id}/members/{memberId}` | Organization admin | Remove a member (`204`). |
+| `GET /organizations/{id}/invitations` | Organization admin | Paginated pending invitations for the organization. |
+| `DELETE /organizations/{id}/invitations/{invitationId}` | Organization admin | Revoke an invitation (`204`). |
+| `GET /invitations` | Verified recipient | Paginated personal inbox across active organizations. |
+| `POST /invitations/{invitationId}/accept` | Verified recipient | No body. Returns the new membership (`201`). Already consumed, expired, revoked or inaccessible invitations return `404`. |
 | `POST /knowledge-bases` | Organization admin | `{name,description?}` → `201`. |
 | `GET /knowledge-bases` | Active member | Lists the selected organization's knowledge bases. |
 | `GET /knowledge-bases/{id}` | Active member | Returns `{id,organizationId,name,description}`. |
 | `PATCH /knowledge-bases/{id}` | Organization admin | Supply a name, description or both. `""` clears the description; omitted or null values are unchanged. |
 | `DELETE /knowledge-bases/{id}` | Organization admin | Deletes an empty base (`204`). A document reference blocks deletion (`409`). |
 
-Names are nonblank and limited to 200 characters. Slugs use lowercase letters or digits separated by single hyphens, up to 100 characters. Descriptions allow 4,000 characters. Lists return `{items,page,size,hasNext}`; `page` starts at `0` and `size` defaults to `20` (maximum `100`). Creation returns a `Location` header. Each successful mutation writes an audit event in the same transaction.
+Names are nonblank and limited to 200 characters. Slugs use lowercase letters or digits separated by single hyphens, up to 100 characters. Descriptions allow 4,000 characters. Lists return `{items,page,size,hasNext}`; `page` starts at `0` and `size` defaults to `20` (maximum `100`). Organization and knowledge-base creation return a `Location` header. Each successful mutation writes an audit event in the same transaction.
 
 Invalid input returns `400`, absent or invalid credentials `401`, and insufficient privileges `403`. Missing and inaccessible resources both return `404`. Registration conflicts return `409`. API validation and business errors use HTTP problem details. Responses include a server-generated `X-Request-Id` for correlating request logs.
 
 ### Next session
 
-The next suggested increment is invitation acceptance and member administration, including last-admin safeguards and audit events. There are no public document or RAG endpoints yet. Before exposing documents, add document-level authorization and explicit runtime grants. The existing document membership check alone is insufficient. Ingestion, retrieval, AI answers, usage reporting and the UI remain future work.
+The next suggested increment is secure document upload and metadata access, including document-level authorization, storage and explicit runtime grants. The existing document membership check alone is insufficient. There are no public document or RAG endpoints yet. Ingestion, retrieval, AI answers, usage reporting and the UI remain future work.
