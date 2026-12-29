@@ -8,7 +8,7 @@ import com.example.platform.document.domain.Upload;
 import com.example.platform.shared.ResourceUnavailable;
 
 @Repository
-class JdbcDocumentCatalog implements DocumentCatalog {
+class JdbcDocumentCatalog implements DocumentReader, DocumentWriter {
     private static final String SELECT = """
         SELECT d.id, d.knowledge_base_id, d.filename, d.mime_type, d.checksum, COALESCE(d.size_bytes,0) size_bytes,
                d.version, d.status, d.created_at,
@@ -21,7 +21,12 @@ class JdbcDocumentCatalog implements DocumentCatalog {
     JdbcDocumentCatalog(JdbcClient sql) { this.sql = sql; }
 
     @Override
-    public void requireBase(UUID org, UUID base, boolean lock) {
+    public void requireBase(UUID org, UUID base) { checkBase(org, base, false); }
+
+    @Override
+    public void lockBase(UUID org, UUID base) { checkBase(org, base, true); }
+
+    private void checkBase(UUID org, UUID base, boolean lock) {
         sql.sql("SELECT id FROM knowledge_bases WHERE organization_id=? AND id=?" + (lock ? " FOR UPDATE" : ""))
             .params(org, base).query(UUID.class).optional().orElseThrow(ResourceUnavailable::new);
     }

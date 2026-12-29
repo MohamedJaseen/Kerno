@@ -1,25 +1,18 @@
-from dataclasses import dataclass
 from typing import Protocol
-import re
 
 import pypdfium2 as pdfium
 import pytesseract
 
 
-@dataclass(frozen=True)
-class Page:
-    number: int
-    text: str
-    ocr: bool = False
-
-
-class DocumentParser(Protocol):
-    def pages(self, content: bytes) -> list[Page]: ...
+from .contracts import Page, ProviderFailure
 
 
 class TextParser:
     def pages(self, content: bytes) -> list[Page]:
-        return [Page(i, page) for i, page in enumerate(content.decode("utf-8-sig").split("\f"), 1)]
+        text = content.decode("utf-8-sig")
+        if not text.strip() or "\x00" in text or text.count("\f") >= 100:
+            raise ValueError("Invalid text document")
+        return [Page(i, page) for i, page in enumerate(text.split("\f"), 1)]
 
 
 class Ocr(Protocol):
@@ -32,6 +25,8 @@ class Tesseract:
         bitmap = page.render(scale=scale)
         try:
             return pytesseract.image_to_string(bitmap.to_pil(), timeout=15)
+        except (OSError, RuntimeError) as exc:
+            raise ProviderFailure("OCR failed") from exc
         finally:
             bitmap.close()
 
@@ -41,9 +36,17 @@ class PdfParser:
         self.ocr = ocr
 
     def pages(self, content: bytes) -> list[Page]:
+        if not content.startswith(b"%PDF-"):
+            raise ValueError("Invalid PDF")
+        try:
+            return self._read(content)
+        except pdfium.PdfiumError as exc:
+            raise ValueError("Unreadable PDF") from exc
+
+    def _read(self, content):
         pages = []
         with pdfium.PdfDocument(content) as doc:
-            if len(doc) > 100:
+            if not 1 <= len(doc) <= 100:
                 raise ValueError("Page limit exceeded")
             for i in range(len(doc)):
                 page = doc[i]
@@ -53,29 +56,3 @@ class PdfParser:
                 finally:
                     page.close()
         return pages
-
-
-class ChunkingStrategy(Protocol):
-    def split(self, pages: list[Page]) -> list[Page]: ...
-
-
-class PageChunks:
-    def split(self, pages: list[Page]) -> list[Page]:
-        if len(pages) > 100 or sum(len(p.text) for p in pages) > 250_000:
-            raise ValueError("Content limit exceeded")
-        chunks = []
-        for page in pages:
-            text = re.sub(r"\s+", " ", page.text.replace("\x00", "")).strip()
-            while text:
-                end = len(text)
-                if end > 760:
-                    end = text.rfind(" ", 500, 760)
-                    if end < 0:
-                        end = 760
-                chunks.append(Page(page.number, text[:end], page.ocr))
-                if end == len(text):
-                    break
-                text = text[end - 90:].lstrip()
-        if not chunks:
-            raise ValueError("No readable passages")
-        return chunks

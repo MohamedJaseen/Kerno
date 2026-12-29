@@ -21,15 +21,21 @@ try {
   assert.match(await page.locator("mark").first().innerText(), /27 days/);
   await page.getByRole("button", {name:"Yes",exact:true}).click();
   await page.locator("button.selected", {hasText:"Yes"}).waitFor();
+  const draft = "Keep this draft while the readable document set changes.";
+  await page.getByLabel("Question").fill(draft);
   const name = `UI-${randomUUID()}.txt`;
   await page.locator('input[type="file"]').setInputFiles({
     name, mimeType:"text/plain", buffer:Buffer.from("Document upload from a browser."),
   });
   const row = page.locator("article").filter({hasText:name});
   await row.getByText("ready",{exact:true}).waitFor();
+  assert.equal(await page.getByLabel("Question").inputValue(), draft);
+  assert.equal(await page.locator("mark").count(), 0);
   page.once("dialog", dialog => dialog.accept());
   await row.getByRole("button",{name:"Delete"}).click();
   await row.waitFor({state:"detached"});
+  assert.equal(await page.getByLabel("Question").inputValue(), draft);
+  assert.equal(await page.locator("mark").count(), 0);
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),true);
   await page.getByRole("button",{name:"Sign out"}).click();

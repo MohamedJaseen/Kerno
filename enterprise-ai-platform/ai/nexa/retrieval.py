@@ -1,10 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import UUID
 import re
 
-from .database import scoped
-from .embedding import EmbeddingProvider
+from .contracts import EmbeddingProvider, ProviderFailure
 
 
 @dataclass(frozen=True)
@@ -18,37 +17,60 @@ class Passage:
 
 
 class RetrievalStrategy(Protocol):
-    def retrieve(self, org: UUID, docs: list[UUID], query: str) -> list[Passage]: ...
+    def retrieve(self, org: UUID, docs: tuple[UUID, ...], query: str) -> list[Passage]:
+        """Unique scoped passages; empty scope returns [] without provider calls."""
+        ...
 
 
-class PostgresHybrid:
-    def __init__(self, connection, encoder: EmbeddingProvider):
-        self.connection = connection
+class VectorRepository(Protocol):
+    def nearest(self, org: UUID, docs: tuple[UUID, ...], vector: list[float]) -> list[Passage]: ...
+
+
+class KeywordSearchRepository(Protocol):
+    def matching(self, org: UUID, docs: tuple[UUID, ...], query: str) -> list[Passage]: ...
+
+
+class SemanticSearch:
+    def __init__(self, repository: VectorRepository, encoder: EmbeddingProvider):
+        self.repository = repository
         self.encoder = encoder
 
     def retrieve(self, org, docs, query):
-        vector = str(self.encoder.encode([query])[0])
-        with self.connection() as db, scoped(db, org, docs):
-            params = {"org": org, "docs": docs, "q": query, "v": vector}
-            rows = db.execute("""
-                WITH semantic AS (
-                    SELECT id FROM document_chunks WHERE organization_id=%(org)s
-                    AND document_id=ANY(%(docs)s) AND embedding IS NOT NULL
-                    ORDER BY embedding <=> %(v)s::vector LIMIT 24
-                ), lexical AS (
-                    SELECT id FROM document_chunks WHERE organization_id=%(org)s
-                    AND document_id=ANY(%(docs)s)
-                    AND to_tsvector('english',content) @@ websearch_to_tsquery('english',%(q)s)
-                    ORDER BY ts_rank_cd(to_tsvector('english',content),websearch_to_tsquery('english',%(q)s)) DESC
-                    LIMIT 24
-                )
-                SELECT id, document_id, page_number, content, 1-(embedding <=> %(v)s::vector) similarity,
-                       ts_rank_cd(to_tsvector('english',content),websearch_to_tsquery('english',%(q)s)) keyword
-                FROM document_chunks WHERE organization_id=%(org)s AND document_id=ANY(%(docs)s)
-                AND id IN (SELECT id FROM semantic UNION SELECT id FROM lexical)
-                """, params).fetchall()
-        return [Passage(r["id"], r["document_id"], r["page_number"], r["content"],
-                        r["similarity"] or 0, r["keyword"]) for r in rows]
+        if not docs:
+            return []
+        if not query.strip():
+            raise ValueError("Blank query")
+        vector, = self.encoder.encode([query])
+        return self.repository.nearest(org, docs, vector)
+
+
+class KeywordSearch:
+    def __init__(self, repository: KeywordSearchRepository):
+        self.repository = repository
+
+    def retrieve(self, org, docs, query):
+        if not docs:
+            return []
+        if not query.strip():
+            raise ValueError("Blank query")
+        return self.repository.matching(org, docs, query)
+
+
+class HybridSearch:
+    def __init__(self, semantic: RetrievalStrategy, lexical: RetrievalStrategy):
+        self.semantic = semantic
+        self.lexical = lexical
+
+    def retrieve(self, org, docs, query):
+        if not docs:
+            return []
+        hits = {p.chunk: p for p in self.semantic.retrieve(org, docs, query)}
+        for passage in self.lexical.retrieve(org, docs, query):
+            match = hits.get(passage.chunk)
+            if match and (match.document, match.page, match.text) != (passage.document, passage.page, passage.text):
+                raise ProviderFailure("Inconsistent passage identity")
+            hits[passage.chunk] = replace(match, keyword=passage.keyword) if match else passage
+        return list(hits.values())
 
 
 def rewrite(question: str) -> str:

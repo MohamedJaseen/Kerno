@@ -9,4 +9,4 @@ COPY models/ models/
 COPY nexa/ nexa/
 COPY tests/ tests/
 USER 10001
-CMD ["uvicorn","nexa.api:create_app","--factory","--host","0.0.0.0","--port","8000","--no-access-log"]
+CMD ["uvicorn","nexa.bootstrap:create_app","--factory","--host","0.0.0.0","--port","8000","--no-access-log"]

@@ -12,7 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import com.example.platform.document.DocumentCatalog.Entry;
+import com.example.platform.document.DocumentReader.Entry;
 import com.example.platform.document.domain.Upload;
 import com.example.platform.shared.Results;
 
@@ -23,9 +23,13 @@ class DocumentController {
     private static final String ORG = "X-Organization-Id";
     private static final String COLLECTION = "/knowledge-bases/{base}/documents";
     private final DocumentLibrary library;
+    private final DocumentQueries queries;
     record Permission(@NotNull Boolean shared) {}
 
-    DocumentController(DocumentLibrary library) { this.library = library; }
+    DocumentController(DocumentLibrary library, DocumentQueries queries) {
+        this.library = library;
+        this.queries = queries;
+    }
 
     @PostMapping(value = COLLECTION, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -38,17 +42,17 @@ class DocumentController {
     Results<Entry> list(@RequestHeader(ORG) UUID org, @PathVariable UUID base,
                         @RequestParam(defaultValue = "0") @Min(0) @Max(1000000) int page,
                         @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return library.list(org, base, PageRequest.of(page, size));
+        return queries.list(org, base, PageRequest.of(page, size));
     }
 
     @GetMapping("/documents/{id}")
     Entry get(@RequestHeader(ORG) UUID org, @PathVariable UUID id) {
-        return library.get(org, id);
+        return queries.get(org, id);
     }
 
     @GetMapping("/documents/{id}/download")
     ResponseEntity<byte[]> download(@RequestHeader(ORG) UUID org, @PathVariable UUID id) {
-        var result = library.download(org, id);
+        var result = queries.download(org, id);
         String disposition = ContentDisposition.attachment()
             .filename(result.entry().filename(), StandardCharsets.UTF_8).build().toString();
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, disposition)

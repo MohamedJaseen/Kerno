@@ -1,31 +1,45 @@
-"use client";
-
-import { useCallback, useEffect, useState } from "react";
-import { Client, Document, Entity } from "./client";
+import { useEffect, useState } from "react";
+import type { LibraryApi, Document, Entity } from "./client";
 import { Questions } from "./questions";
 
-export function Library({ base, api }: { base: Entity; api: Client }) {
-  const path = `/knowledge-bases/${base.id}`;
+function useDocuments(api: Pick<LibraryApi, "list">) {
   const [docs, setDocs] = useState<Document[]>([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const reload = useCallback(async () => {
-    const entries = await api.all<Document>(`${path}/documents`);
-    setDocs(entries); setLoading(false);
-  }, [api, path]);
-  const processing = docs.some(doc => ["UPLOADED", "PROCESSING"].includes(doc.status));
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    let live = true;
-    const refresh = () => reload().catch(e => {if (live) {setError(e.message); setLoading(false);}});
-    const start = setTimeout(refresh, 0);
-    const interval = setInterval(refresh, processing ? 2500 : 30000);
-    return () => {live = false; clearTimeout(start); clearInterval(interval);};
-  }, [reload, processing]);
+    const controller = new AbortController();
+    const {signal} = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      let delay = 30000;
+      try {
+        const rows = await api.list(signal);
+        if (signal.aborted) return;
+        setDocs(rows);
+        setError("");
+        if (rows.some(d => ["UPLOADED", "PROCESSING"].includes(d.status))) delay = 2500;
+      } catch (e) {
+        if (signal.aborted) return;
+        setDocs([]);
+        setError((e as Error).message);
+      }
+      setLoading(false);
+      timer = setTimeout(refresh, delay);
+    }
+    void refresh();
+    return () => {controller.abort(); clearTimeout(timer);};
+  }, [api, revision]);
+  return {docs, loading, error, reload: () => setRevision(value => value + 1)};
+}
 
+export function Library({ base, api }: { base: Entity; api: LibraryApi }) {
+  const {docs, loading, error: loadError, reload} = useDocuments(api);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   async function action(fn: () => Promise<unknown>) {
     setError(""); setBusy(true);
-    try { await fn(); await reload(); }
+    try { await fn(); reload(); }
     catch (e) { setError((e as Error).message); }
     finally {setBusy(false);}
   }
@@ -36,22 +50,20 @@ export function Library({ base, api }: { base: Entity; api: Client }) {
         <input aria-label="Upload file" type="file" disabled={busy} accept=".pdf,.txt,.md" onChange={e => {
           const file = e.target.files?.[0];
           if (!file) return;
-          const body = new FormData(); body.set("file", file);
           e.target.value = "";
-          action(() => api.request(`${path}/documents`, "POST", body));
+          action(() => api.upload(file));
         }}/>
       </label>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
+    {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
     <div className="columns">
       <section className="panel">
         <div className="row apart"><h3>Documents <small>{docs.length}</small></h3>
-          <button className="quiet" onClick={() => reload().catch(e => setError(e.message))} disabled={busy}>Refresh</button></div>
+          <button className="quiet" onClick={() => {setError(""); reload();}} disabled={busy}>Refresh</button></div>
         <small>PDF, TXT or Markdown · 8 MiB max · Private by default</small>
         {busy && <p role="status">Working…</p>}
         {docs.length === 0 && <p className="empty">{loading ? "Loading documents…" : "Upload a document to start asking questions."}</p>}
         {docs.map(doc => {
-          const url = `/documents/${doc.id}`;
           return <article key={doc.id}>
             <div className="row apart">
               <strong>{doc.filename}</strong><span className={`badge ${doc.status}`}>{doc.status.toLowerCase()}</span>
@@ -60,17 +72,17 @@ export function Library({ base, api }: { base: Entity; api: Client }) {
             <div className="row actions">
               <button className="quiet" onClick={() => action(() => api.download(doc))}>Download</button>
               <button className="quiet" disabled={busy} onClick={() => action(() =>
-                api.request(`${url}/permissions`, "PATCH", {shared: !doc.shared}))}>{doc.shared ? "Restrict" : "Share"}</button>
+                api.share(doc.id, !doc.shared))}>{doc.shared ? "Restrict" : "Share"}</button>
               {doc.status === "FAILED" && <button className="quiet" disabled={busy}
-                onClick={() => action(() => api.request(url+"/retry","POST"))}>Retry</button>}
+                onClick={() => action(() => api.retry(doc.id))}>Retry</button>}
               <button className="quiet danger" disabled={busy} onClick={() => {
-                if (confirm(`Permanently delete ${doc.filename} v${doc.version}?`)) action(() => api.send(url, "DELETE"));
+                if (confirm(`Permanently delete ${doc.filename} v${doc.version}?`)) action(() => api.remove(doc.id));
               }}>Delete</button>
             </div>
           </article>;
         })}
       </section>
-      <Questions key={docs.filter(d=>d.status==="READY").map(d=>d.id).join(",")} api={api} path={path} docs={docs}/>
+      {!loadError && <Questions api={api.questions} docs={docs}/>}
     </div>
   </div>;
 }

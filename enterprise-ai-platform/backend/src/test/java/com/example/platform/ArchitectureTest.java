@@ -36,8 +36,19 @@ class ArchitectureTest {
         noClasses().that().areAnnotatedWith(Service.class).should().dependOnClassesThat()
             .resideInAnyPackage("org.springframework.web..", "org.springframework.http..",
                 "org.springframework.security..", "jakarta.servlet..", "jakarta.persistence..",
-                "org.springframework.jdbc..", "java.sql..", "com.example.platform.api..")
+                "org.springframework.jdbc..", "java.sql..", "com.example.platform.api..",
+                "software.amazon.awssdk..", "com.rabbitmq..", "java.net.http..")
             .check(production);
+        noClasses().that().areAnnotatedWith(Service.class).should().dependOnClassesThat()
+            .areAnnotatedWith(org.springframework.stereotype.Repository.class).check(production);
+    }
+
+    @Test
+    void servicesAndControllersReceiveTheirDependenciesAtConstruction() {
+        com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields()
+            .that().areDeclaredInClassesThat().areAnnotatedWith(Service.class)
+            .or().areDeclaredInClassesThat().areAnnotatedWith(RestController.class)
+            .should().beFinal().check(production);
     }
 
     @Test

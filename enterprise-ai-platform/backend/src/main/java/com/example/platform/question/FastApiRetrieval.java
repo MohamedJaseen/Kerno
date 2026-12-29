@@ -1,33 +1,25 @@
 package com.example.platform.question;
 
-import java.time.Duration;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.HttpClientErrorException;
 import com.example.platform.shared.DependencyUnavailable;
 
-@Component
-@ConditionalOnProperty(name = "nexamind.pipeline.enabled", havingValue = "true")
 class FastApiRetrieval implements RetrievalPort {
     private final RestClient client;
 
-    FastApiRetrieval(@Value("${RAG_URL}") String url, @Value("${RAG_TOKEN}") String token) {
-        var http = java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        var factory = new JdkClientHttpRequestFactory(http);
-        factory.setReadTimeout(Duration.ofSeconds(45));
-        client = RestClient.builder().baseUrl(url).requestFactory(factory)
-            .defaultHeader("Authorization", "Bearer " + token).build();
-    }
+    FastApiRetrieval(RestClient client) { this.client = client; }
 
     @Override
     public Answer ask(Query query) {
+        if (Thread.currentThread().isInterrupted()) throw new DependencyUnavailable(new InterruptedException());
         try {
             Answer result = client.post().uri("/answer").body(query).retrieve().body(Answer.class);
-            if (result == null || result.answer() == null || result.citations() == null) {
+            if (result == null || result.answer() == null || result.answer().isBlank() || result.citations() == null
+                || result.model() == null || result.model().isBlank() || result.inputTokens() < 0
+                || result.outputTokens() < 0 || result.citations().stream().anyMatch(c -> c == null
+                    || c.documentId() == null || c.chunkId() == null || c.page() < 1 || c.quote() == null
+                    || c.quote().isBlank() || !Double.isFinite(c.score()))) {
                 throw new DependencyUnavailable(new IllegalStateException("Invalid answer"));
             }
             return result;

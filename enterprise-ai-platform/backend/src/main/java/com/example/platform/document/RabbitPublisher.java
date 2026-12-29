@@ -2,33 +2,21 @@ package com.example.platform.document;
 
 import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.MessageProperties;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 import com.example.platform.shared.DependencyUnavailable;
 
-@Component
-@ConditionalOnProperty(name = "nexamind.pipeline.enabled", havingValue = "true")
 class RabbitPublisher implements EventPublisher {
     private final ConnectionFactory factory;
     private final JsonMapper json;
 
-    RabbitPublisher(JsonMapper json, @Value("${RABBITMQ_HOST}") String host, @Value("${RABBITMQ_USER}") String user,
-                    @Value("${RABBITMQ_PASSWORD}") String password) {
+    RabbitPublisher(JsonMapper json, ConnectionFactory factory) {
         this.json = json;
-        factory = new ConnectionFactory();
-        factory.setHost(host);
-        factory.setUsername(user);
-        factory.setPassword(password);
-        factory.setAutomaticRecoveryEnabled(false);
-        factory.setConnectionTimeout(5000);
-        factory.setHandshakeTimeout(5000);
-        factory.setChannelRpcTimeout(5000);
+        this.factory = factory;
     }
 
     @Override
     public void publish(Ingestion event) {
+        if (Thread.currentThread().isInterrupted()) throw new DependencyUnavailable(new InterruptedException());
         try (var connection = factory.newConnection(); var channel = connection.createChannel()) {
             channel.queueDeclare("nexamind.ingest", true, false, false, null);
             channel.confirmSelect();

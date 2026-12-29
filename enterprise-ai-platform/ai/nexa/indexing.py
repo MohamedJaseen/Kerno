@@ -1,16 +1,8 @@
-from dataclasses import dataclass
-from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from .database import scoped
-from .parsing import Page
-
-
-@dataclass(frozen=True)
-class Job:
-    organizationId: UUID
-    documentId: UUID
-    jobId: UUID
+from .contracts import Page
+from .ingestion import Job
 
 
 class JobIndex:

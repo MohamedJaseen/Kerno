@@ -6,7 +6,7 @@ The [document pipeline demo](DEMO.md) runs all four components. The base Compose
 
 | Component | Owns | Communication |
 | --- | --- | --- |
-| Next.js | User workflows and presentation | Calls Spring Boot for all business data. Uses the configured identity provider for sign-in. |
+| Next.js | User workflows and presentation | Calls Spring Boot for all business data. The demo accepts a pasted bearer token. |
 | Spring Boot modular monolith | Public REST API, identity integration, users, organizations, roles, document and knowledge-base lifecycle, permissions, conversations, usage, audit, administration, job creation and retrieval authorization | Validates the user and resource scope before invoking an internal operation. Owns schema migrations. |
 | FastAPI | Query processing and rewriting, query embeddings, semantic and keyword retrieval, fusion, reranking, context construction, model calls, citation generation and validation, evaluation | Accepts authenticated internal retrieval requests within the scope authorized by Spring Boot. |
 | Python worker | File parsing, OCR, metadata and text extraction, chunking, document embeddings, authorized indexing and ingestion status updates | Consumes ingestion events from RabbitMQ and acts within a specific organization, document version and job. |
@@ -34,10 +34,32 @@ Deployment requirements:
 3. PostgreSQL stores relational data, vectors, full-text indexes and tenant-aware constraints. Apply transaction-local row restrictions and scoped queries to each indexing and retrieval operation. Use separate runtime roles without `BYPASSRLS`. Never give internal components the migration credentials.
 4. FastAPI uses the full authorized version set, organization, user, base, model and question in its cache key. A changed scope makes prior cache entries unreachable; the TTL is 120 seconds. Redis limits each actor to 30 queries per minute per tenant. PostgreSQL vector and lexical candidates are fused and reranked. The generator sees only selected passages. The citation validator requires exact quotes, and Spring verifies their IDs, page numbers and text before committing.
 
-## Extension and verification rules
+## Provider contracts
 
-Introduce a port at a real infrastructure or provider boundary. Implementations receive clients through constructor injection in Java or explicit Python dependency injection with `Protocol` or an abstract class. Keep parsing, chunking, embedding, retrieval, reranking, prompt construction, generation, citation checks and notification delivery independently replaceable.
+The following are the extension points for Session 4. Register new implementations where the application assembles its dependencies. Keep the application services and domain rules independent of SDKs, HTTP clients and SQL.
 
-Define input validation, output structure, authorization scope, failure categories, deadlines, cancellation and retry semantics before adding a provider. Separate streaming from non-streaming generation. Every adapter must pass the same contract tests; add provider-specific tests for operational behavior.
+| Boundary | Contract and wiring |
+| --- | --- |
+| Browser | `my-app/app/client.ts` binds organization and knowledge base once and returns a typed API for each view. Components use those operations without building paths or receiving credentials. `useDocuments` cancels stale reads and clears the library on refresh failure. |
+| Documents | `DocumentQueries` reads through `DocumentReader` and `OriginalReader`; `DocumentLibrary` coordinates mutations through `DocumentWriter`. `OriginalUpload` registers rollback cleanup. `DocumentConfiguration` creates the S3 and RabbitMQ adapters. A new storage bean implements `ObjectStoragePort`, returns exact bytes, supports idempotent delete and maps provider failures to `DependencyUnavailable`. `nexamind.storage` and `nexamind.publisher` default to `s3` and `rabbit`. Selecting another name requires a corresponding bean. |
+| Outbox | `OutboxRepository` locks one due row for a transaction. `DocumentOutbox` chooses between `EventPublisher` and `OriginalDeletion`. A successful publication means broker confirmation. Unknown delivery outcomes are retried, so consumers must tolerate duplicates. |
+| Questions | `QuestionConfiguration` wires `RetrievalPort` (`nexamind.retrieval=fastapi` by default). `QuestionService` reauthorizes, checks citation scope and saves conversation and usage in the same transaction. `TokenPricing` computes exact decimal costs per million tokens. `JdbcConversationStore` verifies the quoted text as part of the citation insert. `UsageLedger` handles usage persistence and totals. |
+| Ingestion | `nexa.worker` assembles the parser map, OCR reader, chunking strategy, encoder, object reader and database lease. `Processor` accepts a `JobLease` and returns whether the broker should acknowledge. Invalid input is terminal. Transient failures receive up to three attempts. Cancellation or process loss before acknowledgement allows broker redelivery. |
+| Index and search | Use the same `EmbeddingProvider` at ingestion and retrieval. It returns one finite unit vector of dimension 384 per nonblank input in order. Reindex before changing the model. A different dimension also requires a schema migration. Both PostgreSQL search methods establish transaction-local scope and filter by tenant and authorized versions. |
+| Ranking | `nexa.bootstrap.search` selects a `RetrievalStrategy`. Hybrid search merges up to 24 hits per channel by chunk ID. Each channel contributes scores only for its own hits; a missing score is zero. `HybridReranker` uses reciprocal rank fusion and term coverage. `Pipeline` limits the ranker to authorized candidates and rejects substitutions before generation. |
+| Answers | Implement `TextGenerator._generate` for a non-streaming provider and register it in `nexa.bootstrap.create_app`. The shared entry point validates the question, evidence structure and token counts. `grounded_prompt` is injected into `ChatCompletions`. `ExactQuotes` validates every zero-based source and exact excerpt. A missing or invalid citation produces an abstention. Add a separate protocol if streaming is introduced. |
+| Caching | `CachedAnswers` receives an `AnswerCache` and `RateLimiter`. Cache hits consume quota and return zero billable tokens. Redis keys include the strategy, model, endpoint, user, organization, base, authorized versions and question. |
+
+### Timeouts and failures
+
+The browser request timeout is 55 seconds. Spring uses a 3-second connection and 45-second read timeout for retrieval. FastAPI imposes a 42-second request deadline and cancels the answer task on disconnect. Both generators accept a 30-second default deadline and propagate task cancellation. `ValueError` represents bad input; `ProviderFailure` represents a failed dependency or malformed reply. The HTTP boundary returns `429` for throttling and a sanitized `503` for provider errors. Cancellation stops further answer processing. Synchronous retrieval already running in a worker thread may finish in the background; PostgreSQL enforces a 15-second statement timeout. OCR has a 15-second limit per page.
+
+Spring storage calls have a 30-second total budget and a 12-second attempt limit. Publishing uses a five-second broker confirmation timeout. Both adapters reject pre-interrupted calls. An interrupted write can have an uncertain remote outcome; the outbox and rollback cleanup account for retries.
+
+### Verification
+
+`mvn verify` checks module cycles, framework-free domain rules, constructor dependencies, repository visibility and controller boundaries. `AuditLogContract` checks transaction participation. `ObjectStorageContract` checks byte preservation, isolation, deletion and cancellation. `EventPublisherContract` exercises delivery confirmation, timeouts and interruption. `RetrievalContract` checks evidence, usage, throttling, invalid responses, timeout and cancellation. The unit fixtures simulate external dependencies; the demo exercises MinIO, RabbitMQ and FastAPI.
+
+Run the [Python and live suites](DEMO.md#verify-and-stop) after rebuilding the image. Reuse `GenerationContract`, `EmbeddingContract`, `ParserContract` and `RetrievalContract` for new implementations. The Python architecture test checks imports in core modules. Hosted generation uses a mock HTTP transport in tests. The live search contract uses the demo reader's authorized fixture and checks negative organization and document scopes for each strategy.
 
 `mvn verify` runs ArchUnit checks for package cycles, framework-free domain logic, application dependencies, repository visibility and controller boundaries. `AuditLogContract` exercises transaction participation, rollback and exact event persistence. HTTP tests run against a disposable PostgreSQL database under a restricted runtime role.

@@ -1,5 +1,9 @@
 # NexaMind AI
 
+## Session 4 · SOLID provider boundaries
+
+The four application components use focused interfaces for document access, indexing, retrieval and generation. [Architecture and provider contracts](ARCHITECTURE.md#provider-contracts) describes how to add an implementation and verify it. The [demo](DEMO.md#verify-and-stop) can exercise keyword, semantic and hybrid retrieval against the same shared document.
+
 ## Session 3 · Private documents and question answering
 
 The [local demo](DEMO.md) connects the Next.js workspace, Spring Boot API, Python ingestion worker and FastAPI retrieval service. It includes private object storage, asynchronous indexing, page-level evidence, role-based sharing and revocation. The default answer mode extracts an exact passage. A compatible chat model can be enabled explicitly.

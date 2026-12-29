@@ -1,15 +1,11 @@
 from pathlib import Path
-from typing import Protocol
 
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
 
-class EmbeddingProvider(Protocol):
-    def encode(self, texts: list[str]) -> list[list[float]]:
-        """Return one normalized 384-dimensional vector for each input, in order."""
-        ...
+from .contracts import ProviderFailure
 
 
 class MiniLM:
@@ -23,6 +19,14 @@ class MiniLM:
                                           providers=["CPUExecutionProvider"])
 
     def encode(self, texts: list[str]) -> list[list[float]]:
+        if any(not isinstance(text, str) or not text.strip() for text in texts):
+            raise ValueError("Nonblank text required")
+        try:
+            return self._encode(texts)
+        except Exception as exc:
+            raise ProviderFailure("Embedding failed") from exc
+
+    def _encode(self, texts):
         vectors = []
         for start in range(0, len(texts), 12):
             tokens = self.tokenizer.encode_batch(texts[start:start + 12])
@@ -32,5 +36,8 @@ class MiniLM:
             hidden = self.model.run(None, {k.name: feed[k.name] for k in self.model.get_inputs()})[0]
             mask = feed["attention_mask"][:, :, None]
             pooled = (hidden * mask).sum(axis=1) / mask.sum(axis=1)
-            vectors.extend((pooled / np.linalg.norm(pooled, axis=1, keepdims=True)).tolist())
+            norms = np.linalg.norm(pooled, axis=1, keepdims=True)
+            if pooled.shape != (len(tokens), 384) or not np.isfinite(norms).all() or (norms == 0).any():
+                raise ProviderFailure("Invalid embedding")
+            vectors.extend((pooled / norms).tolist())
         return vectors

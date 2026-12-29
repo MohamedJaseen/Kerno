@@ -38,6 +38,6 @@ for (const subject of ["admin", "reader", "outsider"]) {
 console.log("Refreshed two-hour local tokens in .demo/. Keep that directory private.");
 if (process.argv.includes("--up")) {
   execFileSync("docker", ["compose","-p","nexamind-demo","--env-file",".demo/stack.env",
-    "-f","docker-compose.yml","-f","compose.pipeline.yml","up","-d","--wait","--wait-timeout","270"],
+    "-f","docker-compose.yml","-f","compose.pipeline.yml","up","-d","--wait","--wait-timeout","480"],
     {cwd: fileURLToPath(new URL("../", import.meta.url)), stdio:"inherit"});
 }

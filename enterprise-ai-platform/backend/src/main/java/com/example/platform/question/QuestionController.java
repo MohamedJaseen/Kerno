@@ -39,7 +39,7 @@ class QuestionController {
     }
 
     @GetMapping("/usage")
-    ConversationStore.Usage usage(@RequestHeader(ORG) UUID org, @PathVariable UUID base) {
+    UsageLedger.Usage usage(@RequestHeader(ORG) UUID org, @PathVariable UUID base) {
         return service.usage(org, base);
     }
 

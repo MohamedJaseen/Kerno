@@ -1,5 +1,6 @@
 import {readFileSync} from "node:fs";
 import {randomUUID} from "node:crypto";
+import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
 
@@ -64,6 +65,13 @@ assert.equal(citation.documentId,doc.id);
 assert.match(citation.quote,/27 days/);
 assert.match(reply.result.answer,/27/);
 console.log("Asynchronous indexing and retrieval passed:",reply.result.model,citation.quote);
+if (process.argv.includes("--search-contract")) {
+  // The demo reader has an active grant for this fixture at this point.
+  execFileSync("docker", ["exec", "-i", "nexamind-demo-rag-1", "python", "-", org, doc.id], {
+    input: readFileSync(new URL("./search_contract.py", import.meta.url)),
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+}
 await reader(`${base}/messages/${reply.messageId}/feedback`,"POST",{helpful:true},204);
 assert.equal((await reader(`${base}/messages`))[0].helpful,true);
 assert.equal((await reader(`${base}/usage`)).questions,1);

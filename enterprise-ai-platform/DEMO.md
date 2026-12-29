@@ -22,6 +22,8 @@ npm run start -- --hostname 127.0.0.1
 
 The default object store image is `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z`. Set `MINIO_IMAGE` before the first `demo.mjs` run to use an existing compatible image. For a different API port, set `SERVER_PORT` before generating the demo and `NEXAMIND_API_ORIGIN` before the Next.js build. Set `API_ORIGIN` to the matching loopback URL for the smoke test.
 
+The demo uses first-tier JVM compilation to reduce startup work on developer machines. Compose allows up to eight minutes for a cold start and returns as soon as the health checks pass. Reassess JVM settings for production throughput.
+
 Open **http://127.0.0.1:3000**. Copy the contents of `enterprise-ai-platform/.demo/admin.token` into the access token field. On Windows:
 
 ```powershell
@@ -57,11 +59,13 @@ For generative answers configure `LLM_MODEL`, `LLM_BASE_URL` (HTTPS OpenAI-compa
 
 ## Verify and stop
 
+`RETRIEVAL_STRATEGY` defaults to `hybrid`. Set it to `semantic` or `keyword` in `.demo/stack.env` and rerun `node infra/demo.mjs --up` to change the retrieval service. Keyword search skips query embedding. Ingestion continues to index vectors in all modes. The `--search-contract` flag below exercises all three strategies in the running demo container without changing its settings.
+
 Each API smoke run creates an independent organization. For a browser check, run `node infra/browser-smoke.mjs` after seeding the demo and starting Next.js. It requires Playwright with Chromium installed; set `PLAYWRIGHT_PATH` to the absolute Playwright package directory if installed outside this project. It uses the first demo organization and deletes the temporary file it uploads.
 
 ```sh
 docker run --rm --network none --read-only --tmpfs /tmp:size=128m nexamind-ai:local python -m unittest discover -s tests -v
-node infra/smoke.mjs
+node infra/smoke.mjs --search-contract
 docker compose -p nexamind-demo --env-file .demo/stack.env -f docker-compose.yml -f compose.pipeline.yml down
 ```
 

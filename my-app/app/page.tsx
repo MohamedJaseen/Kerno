@@ -1,10 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Client, Entity } from "./client";
+import { connect, Invite, Session } from "./client";
 import { Workspace } from "./workspace";
-
-type Invite = { id: string; organizationName: string; role: string };
 
 function Brand() {
   return <div className="brand">
@@ -15,7 +13,7 @@ function Brand() {
   </div>;
 }
 
-function SignIn({ connect }: { connect: (token: string, orgs: Entity[]) => void }) {
+function SignIn({ onSuccess }: { onSuccess: (session: Session) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return <main className="login">
@@ -33,7 +31,7 @@ function SignIn({ connect }: { connect: (token: string, orgs: Entity[]) => void 
       e.preventDefault();
       const token = String(new FormData(e.currentTarget).get("token")).trim();
       setError(""); setBusy(true);
-      try { connect(token, await new Client(token).all<Entity>("/organizations")); }
+      try { onSuccess(await connect(token)); }
       catch (err) { setError((err as Error).message); }
       finally { setBusy(false); }
     }}>
@@ -48,10 +46,10 @@ function SignIn({ connect }: { connect: (token: string, orgs: Entity[]) => void 
   </main>;
 }
 
-function Home({ token, initial, logout }: { token: string; initial: Entity[]; logout: () => void }) {
-  const api = useMemo(() => new Client(token), [token]);
-  const [orgs, setOrgs] = useState(initial);
-  const [org, setOrg] = useState(initial[0]?.id ?? "");
+function Home({ api, logout }: { api: Session; logout: () => void }) {
+  const [orgs, setOrgs] = useState(api.initial);
+  const [org, setOrg] = useState(api.initial[0]?.id ?? "");
+  const workspace = useMemo(() => api.workspace(org), [api, org]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [manage, setManage] = useState(!org);
   const [error, setError] = useState("");
@@ -72,24 +70,22 @@ function Home({ token, initial, logout }: { token: string; initial: Entity[]; lo
     {manage || !org ? <main className="setup">
       <span className="eyebrow">Organizations</span><h2>Join or create a workspace</h2>
       <button className="outline" onClick={() => run(async () => {
-        const rows = await api.all<Invite>("/invitations");
+        const rows = await api.invitations();
         setInvites(rows);
         if (!rows.length) setError("No invitations are waiting for you.");
       })}>Check invitations</button>
       {invites.map(i => <div className="row" key={i.id}>{i.organizationName}
         <button onClick={() => run(async () => {
-          const path = `/invitations/${i.id}/accept`;
-          await api.request(path,"POST");
-          const rows = await api.all<Entity>("/organizations");
-          setOrgs(rows); setOrg(rows.find(o => !orgs.some(old => old.id===o.id))?.id ?? rows[0].id);
+          const rows = await api.accept(i.id);
+          setOrgs(rows); setOrg(i.organizationId);
           setInvites([]); setManage(false);
         })}>Accept invitation</button></div>)}
       <hr/>
       <form onSubmit={e => {
         e.preventDefault();
-        const body = Object.fromEntries(new FormData(e.currentTarget));
+        const body = new FormData(e.currentTarget);
         run(async () => {
-          const created = await api.request<Entity>("/organizations","POST",body);
+          const created = await api.create(body);
           setOrgs([...orgs,created]); setOrg(created.id); setManage(false);
         });
       }}>
@@ -98,12 +94,12 @@ function Home({ token, initial, logout }: { token: string; initial: Entity[]; lo
         <button>Create organization</button>
       </form>
       {error && <p role="status" className="error">{error}</p>}
-    </main> : <Workspace key={org} token={token} org={org}/>}
+    </main> : <Workspace key={org} api={workspace}/>}
   </>;
 }
 
 export default function Page() {
-  const [session, setSession] = useState<{token: string; orgs: Entity[]}>();
-  return session ? <Home token={session.token} initial={session.orgs} logout={() => setSession(undefined)}/>
-    : <SignIn connect={(token, orgs) => setSession({token, orgs})}/>;
+  const [session, setSession] = useState<Session>();
+  return session ? <Home api={session} logout={() => setSession(undefined)}/>
+    : <SignIn onSuccess={setSession}/>;
 }
