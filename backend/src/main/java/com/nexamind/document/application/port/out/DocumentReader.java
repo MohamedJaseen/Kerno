@@ -1,0 +1,13 @@
+package com.nexamind.document.application.port.out;
+
+import com.nexamind.document.domain.Entry;
+import java.util.List;
+import java.util.UUID;
+
+public interface DocumentReader {
+    void requireBase(UUID org, UUID base);
+    Entry find(UUID org, UUID id);
+    List<Entry> list(UUID org, UUID base, int limit, long offset);
+    List<UUID> ready(UUID org, UUID base);
+    String key(UUID org, UUID id);
+}

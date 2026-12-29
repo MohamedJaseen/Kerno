@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NexaMind ingestion event",
+  "type": "object",
+  "required": ["organizationId", "documentId", "jobId"],
+  "properties": {
+    "organizationId": {"type": "string", "format": "uuid"},
+    "documentId": {"type": "string", "format": "uuid"},
+    "jobId": {"type": "string", "format": "uuid"}
+  },
+  "additionalProperties": false
+}

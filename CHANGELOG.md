@@ -1,0 +1,10 @@
+# Change log
+
+## Unreleased — engineering and layout
+
+- Moved `my-app` to `frontend` and promoted the active platform to the Git root. Renamed the Java namespace to `com.nexamind` and the Spring artifact to `backend/target/nexamind-api.jar`.
+- Moved local credentials to `.demo/` and `.env` at the root. Run `node scripts/demo.mjs` to renew tokens. Existing named demo volumes are reusable.
+- Split FastAPI and ingestion into independent runtime targets, sharing `packages/python-shared`. Moved labeled retrieval metrics into `evaluation`.
+- Added migration V11 for exhausted outbox records, bounded retrieval and frontend pagination, and set-based citation and revocation writes. See [recovery instructions](docs/OPERATIONS.md).
+- Hosted chat now requires an HTTPS endpoint, model and API key together. A circuit breaker limits repeated provider failures. Spring replaces unsupported answers with an abstention. Keyword, semantic and hybrid modes remain available. The default answer engine is extractive.
+- Removed generated virtual environments and bytecode from version control. Original starter projects are archived under `legacy`.
