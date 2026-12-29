@@ -4,7 +4,8 @@ export type Invite = { id: string; organizationId: string; organizationName: str
 export type Usage = { questions: number; estimatedCost: number; inputTokens: number; outputTokens: number };
 export type Document = {
   id: string; filename: string; version: number; shared: boolean;
-  status: "READY" | "PROCESSING" | "UPLOADED" | "FAILED"; sizeBytes: number;
+  status: "COMPLETED" | "PROCESSING" | "UPLOADED" | "FAILED"; sizeBytes: number;
+  mimeType: string; checksum: string; createdAt: string;
 };
 export type Message = { id: string; role: string; content: string; helpful: boolean | null };
 export type Citation = { chunkId: string; documentId: string; page: number; quote: string };

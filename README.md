@@ -27,6 +27,10 @@ The four application components use focused interfaces for document access, inde
 
 ## Private documents and question answering
 
+See [Session 7: upload and management](docs/sessions/07-documents.md) and [Session 8: extraction and chunking](docs/sessions/08-processing.md) for the implementation flow, database fields, examples and interview questions. Check [NEXT_SESSION.md](NEXT_SESSION.md) before continuing the roadmap.
+
+Document responses use `UPLOADED`, `PROCESSING`, `COMPLETED` and `FAILED`. Clients that used `READY` should switch to `COMPLETED`. Set `DOCUMENT_MAX_BYTES`, `CHUNK_SIZE_CHARS` and `CHUNK_OVERLAP_PERCENT` as described in [the demo configuration](docs/DEMO.md#document-settings).
+
 The [local demo](docs/DEMO.md) connects the Next.js workspace, Spring Boot API, Python ingestion worker and FastAPI retrieval service. It includes private object storage, asynchronous indexing, page-level evidence, role-based sharing and revocation. The default answer mode extracts an exact passage. A compatible chat model can be enabled explicitly.
 
 ## Organizations, membership and knowledge bases

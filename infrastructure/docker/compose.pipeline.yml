@@ -12,6 +12,10 @@ x-db: &db
   DB_HOST: postgres
   DB_NAME: ${POSTGRES_DB}
 
+x-processing: &processing
+  CHUNK_SIZE_CHARS: ${CHUNK_SIZE_CHARS:-700}
+  CHUNK_OVERLAP_PERCENT: ${CHUNK_OVERLAP_PERCENT:-12}
+
 x-s3: &s3
   S3_ENDPOINT: http://minio:9000
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
@@ -49,7 +53,7 @@ services:
       dockerfile: infrastructure/docker/ai.Dockerfile
       target: worker
     environment:
-      <<: [*db, *s3, *broker]
+      <<: [*db, *processing, *s3, *broker]
       DB_USER: nexamind_worker
       ALLOW_LOCAL_STORAGE_HTTP: "true"
       DB_PASSWORD: ${WORKER_DB_PASSWORD}
@@ -66,7 +70,8 @@ services:
       target: rag
     networks: [internal, model_egress]
     environment:
-      <<: *db
+      <<: [*db, *processing]
+      DOCUMENT_MAX_BYTES: ${DOCUMENT_MAX_BYTES:-8388608}
       DB_USER: nexamind_rag
       DB_PASSWORD: ${RAG_DB_PASSWORD}
       RAG_TOKEN: ${RAG_TOKEN:?Set RAG_TOKEN}
@@ -105,6 +110,7 @@ services:
     environment:
       <<: [*s3, *broker]
       PIPELINE_ENABLED: "true"
+      DOCUMENT_MAX_BYTES: ${DOCUMENT_MAX_BYTES:-8388608}
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

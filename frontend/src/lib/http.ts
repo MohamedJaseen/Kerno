@@ -19,7 +19,7 @@ export class Client {
         401: "Sign in with a valid, unexpired access token.",
         403: "This action requires additional permissions.",
         404: "This item is no longer available.",
-        413: "Choose a file smaller than 8 MiB.",
+        413: "The file exceeds the upload size limit.",
         429: "Too many questions. Please try again in a minute.",
       }[res.status] ?? `Request failed (${res.status}).`));
     }

@@ -8,12 +8,14 @@ import httpx
 from redis.asyncio import Redis
 
 from app.application.answering import CachedAnswers, Pipeline
+from app.application.processing import DocumentProcessing
 from app.api.routes import application
 from app.infrastructure.chat import ChatCompletions
 from app.infrastructure.circuit import HostedCircuit
 from app.citations.validation import ExactQuotes
 from nexamind_shared.database import connect
-from nexamind_shared.embedding import MiniLM
+from nexamind_shared.embedding import MiniLM, configured_chunks
+from nexamind_shared.parsing import PdfParser, TextParser
 from nexamind_shared.settings import require, validate_database, validate_endpoint
 from app.generation.providers import Extractive
 from app.generation.prompts import grounded_prompt
@@ -43,6 +45,9 @@ def create_app():
     if model or os.getenv("LLM_BASE_URL") or os.getenv("LLM_API_KEY"):
         require(os.environ, "LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY")
         validate_endpoint(os.environ["LLM_BASE_URL"])
+    processing = DocumentProcessing({"application/pdf": PdfParser(), "text/plain": TextParser()},
+                                    configured_chunks(Path("models"), os.environ),
+                                    int(os.getenv("DOCUMENT_MAX_BYTES", "8388608")))
     retrieval = search(mode)
     client = None
     if model:
@@ -69,4 +74,4 @@ def create_app():
                 if client is not None:
                     await client.aclose()
 
-    return application(service, os.environ["RAG_TOKEN"], lifespan)
+    return application(service, os.environ["RAG_TOKEN"], processing, lifespan)

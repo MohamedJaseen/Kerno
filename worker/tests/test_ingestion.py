@@ -6,18 +6,21 @@ from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ingestion.domain.chunking import PageChunks
+from nexamind_shared.chunking import PageChunks
 from nexamind_shared.contracts import ProviderFailure
 from ingestion.application.processor import Job, Processor
-from ingestion.infrastructure.parsing import PdfParser, Tesseract, TextParser
-from ingestion.domain.pages import Page
+from nexamind_shared.parsing import PdfParser, TextParser
+from ingestion.infrastructure.ocr import Tesseract
+from nexamind_shared.pages import Page
 
 
 class Parsing(unittest.TestCase):
     def test_page_boundaries_and_coverage(self):
         chunks = PageChunks().split(TextParser().pages(("header\f" + "abc " * 300).encode()))
         self.assertEqual([p.number for p in chunks], [1, 2, 2])
-        self.assertEqual(chunks[1].text[-90:], chunks[2].text[:90])
+        overlap = chunks[1].end - chunks[2].start
+        self.assertAlmostEqual(overlap / len(chunks[1].text), .12, delta=.01)
+        self.assertEqual(chunks[1].text[-overlap:], chunks[2].text[:overlap])
         with self.assertRaises(ValueError):
             PageChunks().split([Page(1, " \t")])
 

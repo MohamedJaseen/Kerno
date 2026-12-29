@@ -28,7 +28,15 @@ try {
     name, mimeType:"text/plain", buffer:Buffer.from("Document upload from a browser."),
   });
   const row = page.locator("article").filter({hasText:name});
-  await row.getByText("ready",{exact:true}).waitFor();
+  await row.getByText("completed",{exact:true}).waitFor();
+  await row.getByText("Document details").click();
+  await row.getByText("text/plain").waitFor();
+  assert.match(await row.locator("code").innerText(), /^[0-9a-f]{64}$/);
+  const download = page.waitForEvent("download");
+  await row.getByRole("button",{name:"Download"}).click();
+  const file = await download;
+  assert.equal(file.suggestedFilename(), name);
+  assert.equal(readFileSync(await file.path(), "utf8"), "Document upload from a browser.");
   assert.equal(await page.getByLabel("Question").inputValue(), draft);
   assert.equal(await page.locator("mark").count(), 0);
   page.once("dialog", dialog => dialog.accept());
@@ -41,7 +49,7 @@ try {
   await page.getByRole("button",{name:"Sign out"}).click();
   await page.getByLabel("Access token").waitFor();
   assert.deepEqual(errors,[]);
-  console.log("Browser: sign-in, question, evidence, feedback, upload, deletion, mobile width and sign-out passed.");
+  console.log("Browser: sign-in, question, evidence, feedback, upload, details, download, deletion, mobile width and sign-out passed.");
 } finally {
   await browser.close();
 }

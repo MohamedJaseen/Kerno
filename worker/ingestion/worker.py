@@ -10,12 +10,12 @@ from botocore.config import Config
 import pika
 
 from nexamind_shared.database import connect
-from ingestion.domain.chunking import PageChunks
-from nexamind_shared.embedding import MiniLM
+from nexamind_shared.embedding import MiniLM, configured_chunks
 from nexamind_shared.settings import require, validate_database, validate_endpoint
 from ingestion.infrastructure.indexing import JobIndex
 from ingestion.application.processor import Job, Processor
-from ingestion.infrastructure.parsing import PdfParser, Tesseract, TextParser
+from ingestion.infrastructure.ocr import Tesseract
+from nexamind_shared.parsing import PdfParser, TextParser
 
 
 class S3Reader:
@@ -74,6 +74,7 @@ if __name__ == "__main__":
     require(os.environ, "S3_ENDPOINT", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET",
             "RABBITMQ_HOST", "RABBITMQ_USER", "RABBITMQ_PASSWORD")
     validate_endpoint(os.environ["S3_ENDPOINT"], allow_http=os.getenv("ALLOW_LOCAL_STORAGE_HTTP") == "true")
+    chunks = configured_chunks(Path("models"), os.environ)
     s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT"], region_name="us-east-1",
                       aws_access_key_id=os.environ["S3_ACCESS_KEY"], aws_secret_access_key=os.environ["S3_SECRET_KEY"],
                       config=Config(connect_timeout=5, read_timeout=20, retries={"max_attempts": 2}))
@@ -84,5 +85,5 @@ if __name__ == "__main__":
     with closing(s3), pika.BlockingConnection(params) as connection:
         processor = Processor(S3Reader(s3, os.environ["S3_BUCKET"]),
                               {"application/pdf": PdfParser(Tesseract()), "text/plain": TextParser()},
-                              PageChunks(), MiniLM(Path("models")))
+                              chunks, MiniLM(Path("models")))
         consume(connection.channel(), processor, lease)

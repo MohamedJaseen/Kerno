@@ -1,6 +1,7 @@
 package com.nexamind.document.infrastructure;
 
 import com.nexamind.document.application.port.out.ObjectStoragePort;
+import com.nexamind.document.domain.Upload;
 import com.nexamind.ingestion.application.port.out.EventPublisher;
 import com.nexamind.ingestion.infrastructure.RabbitPublisher;
 import com.rabbitmq.client.ConnectionFactory;
@@ -11,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.util.unit.DataSize;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -22,6 +24,11 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableScheduling
 @ConditionalOnProperty(name = "nexamind.pipeline.enabled", havingValue = "true")
 class DocumentConfiguration {
+    @Bean
+    Upload.Limit uploadLimit(@Value("${spring.servlet.multipart.max-file-size}") String size) {
+        return new Upload.Limit(DataSize.parse(size).toBytes());
+    }
+
     @Bean
     @ConditionalOnProperty(name = "nexamind.storage", havingValue = "s3", matchIfMissing = true)
     S3Client s3Client(@Value("${S3_ENDPOINT}") URI endpoint, @Value("${S3_ACCESS_KEY}") String key,

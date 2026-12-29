@@ -1,17 +1,36 @@
 from pathlib import Path
+from collections.abc import Mapping
 
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
 
+from nexamind_shared.chunking import PageChunks
 from nexamind_shared.contracts import ProviderFailure
+
+MODEL_TOKENS = 256
+
+
+def configured_chunks(directory: Path, settings: Mapping[str, str]) -> PageChunks:
+    # Use an independent, untruncated tokenizer so dense text fits the embedding model too.
+    tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
+    tokenizer.no_padding()
+    tokenizer.no_truncation()
+    budget = MODEL_TOKENS - tokenizer.num_special_tokens_to_add(False)
+
+    def model_limit(text: str) -> int:
+        tokens = tokenizer.encode(text, add_special_tokens=False)
+        return len(text) if len(tokens.ids) <= budget else tokens.offsets[budget - 1][1]
+
+    return PageChunks(int(settings.get("CHUNK_SIZE_CHARS", "700")),
+                      int(settings.get("CHUNK_OVERLAP_PERCENT", "12")), model_limit)
 
 
 class MiniLM:
     def __init__(self, directory: Path):
         self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        self.tokenizer.enable_truncation(max_length=256)
+        self.tokenizer.enable_truncation(max_length=MODEL_TOKENS)
         self.tokenizer.enable_padding()
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2

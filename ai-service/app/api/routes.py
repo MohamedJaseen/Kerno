@@ -4,8 +4,10 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from app.application.answering import Answerer, Query, RateLimited
+from app.application.processing import DocumentProcessing
 from app.security.internal import internal_authentication
 
 
@@ -39,9 +41,32 @@ async def cancel_on_disconnect(request: Request, task: asyncio.Task):
             return
 
 
-def application(service: Answerer, token: str, lifespan=None):
+def application(service: Answerer, token: str, processing: DocumentProcessing, lifespan=None):
     authenticate = internal_authentication(token)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    # PDFium can process only one document at a time within a process.
+    processing_lock = asyncio.Lock()
+
+    @app.post("/process", dependencies=[Depends(authenticate)])
+    async def process(request: Request):
+        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if media_type not in processing.parsers:
+            raise HTTPException(415, "Expected application/pdf or text/plain")
+        if processing_lock.locked():
+            raise HTTPException(429, "Document processor busy")
+        async with processing_lock:
+            content = bytearray()
+            try:
+                async with asyncio.timeout(15):
+                    async for part in request.stream():
+                        if len(content) + len(part) > processing.max_bytes:
+                            raise HTTPException(413, "Document too large")
+                        content.extend(part)
+                return await run_in_threadpool(processing.process, media_type, bytes(content))
+            except TimeoutError:
+                raise HTTPException(408, "Upload timed out") from None
+            except ValueError:
+                raise HTTPException(422, "Empty, invalid or unreadable document") from None
 
     @app.post("/answer", dependencies=[Depends(authenticate)])
     async def answer(body: AnswerRequest, request: Request):

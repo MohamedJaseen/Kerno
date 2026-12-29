@@ -8,10 +8,12 @@ The [document pipeline demo](docs/DEMO.md) runs all four components. The base Co
 | --- | --- | --- |
 | Next.js | User workflows and presentation | Calls Spring Boot for all business data. The demo accepts a pasted bearer token. |
 | Spring Boot modular monolith | Public REST API, identity integration, users, organizations, roles, document and knowledge-base lifecycle, permissions, conversations, usage, audit, administration, job creation and retrieval authorization | Validates the user and resource scope before invoking an internal operation. Owns schema migrations. |
-| FastAPI | Query processing and rewriting, query embeddings, semantic and keyword retrieval, fusion, reranking, context construction, model calls, citation generation and validation, evaluation | Accepts authenticated internal retrieval requests within the scope authorized by Spring Boot. |
+| FastAPI | In-memory text extraction and chunking, query processing and rewriting, query embeddings, semantic and keyword retrieval, fusion, reranking, context construction, model calls, citation generation and validation, evaluation | `/answer` uses the scope authorized by Spring. `/process` accepts only caller-supplied bytes. Both routes require internal authentication. |
 | Python worker | File parsing, OCR, metadata and text extraction, chunking, document embeddings, authorized indexing and ingestion status updates | Consumes ingestion events from RabbitMQ and acts within a specific organization, document version and job. |
 
 Keep feature modules in one Spring Boot deployment. Add separate deployments only when the ownership, transaction and operational requirements justify them.
+
+The [internal processor](contracts/README.md#internal-document-processing) and worker share `nexamind_shared.parsing` and `nexamind_shared.chunking`. Only the worker reads originals for an ingestion job and writes chunks. It runs the shared code locally, avoiding a second upload or a new service credential. The internal endpoint performs no database reads or writes. Existing document row policies continue to use `READY`; the Spring metadata projection exposes `COMPLETED`.
 
 ## Spring Boot implementation
 

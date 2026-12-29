@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypedDict
 from uuid import UUID
 
-from ingestion.domain.pages import ChunkingStrategy, DocumentParser, Page
+from nexamind_shared.pages import Chunk, ChunkingStrategy, DocumentParser
 from nexamind_shared.contracts import EmbeddingProvider, ProviderFailure
 
 
@@ -28,7 +28,7 @@ class JobLease(Protocol):
     job: Job
 
     def claim(self) -> Original | None: ...
-    def finish(self, record: Original, chunks: list[Page], vectors: list[list[float]]) -> None: ...
+    def finish(self, record: Original, chunks: list[Chunk], vectors: list[list[float]]) -> None: ...
     def fail(self, retry: bool) -> None: ...
 
 

@@ -1,6 +1,6 @@
 # nexamind-shared
 
-The ingestion worker and retrieval service use `nexamind_shared` for the embedding contract, MiniLM encoder, transaction-local PostgreSQL scope and startup checks. Keep parsing and document processing in `worker/ingestion`, and search, generation and citations in `ai-service/app`.
+The ingestion worker and FastAPI use `nexamind_shared` for PDF/TXT parsing, page and chunk types, configurable splitting, MiniLM embeddings, transaction-local PostgreSQL scope and startup checks. Keep OCR, job leases and indexing in `worker/ingestion`, and HTTP processing, search, generation and citations in `ai-service/app`.
 
 To develop locally with Python 3.12 in an isolated environment, run these commands from the repository root:
 

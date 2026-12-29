@@ -24,22 +24,24 @@ class DocumentLibrary implements ManageDocuments {
     private final DocumentWriter documents;
     private final OriginalUpload storage;
     private final AuditLogPort audit;
+    private final Upload.Limit limit;
 
     DocumentLibrary(CurrentUser current, AuthorizationPolicy access, DocumentReader reader,
-                    DocumentWriter documents, OriginalUpload storage, AuditLogPort audit) {
+                    DocumentWriter documents, OriginalUpload storage, AuditLogPort audit, Upload.Limit limit) {
         this.current = current;
         this.access = access;
         this.reader = reader;
         this.documents = documents;
         this.storage = storage;
         this.audit = audit;
+        this.limit = limit;
     }
 
     @Override
     public Entry upload(UUID org, UUID base, String filename, byte[] bytes) {
         UUID actor = current.requireId();
         access.requireAdmin(org, actor);
-        Upload file = Upload.validate(filename, bytes);
+        Upload file = Upload.validate(filename, bytes, limit);
         documents.lockBase(org, base);
         UUID id = UUID.randomUUID();
         String key = org + "/" + base + "/" + id;

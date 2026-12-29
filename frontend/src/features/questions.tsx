@@ -7,7 +7,7 @@ export function Questions({api, docs}: {api: QuestionsApi; docs: Document[]}) {
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const scope = docs.filter(d => d.status === "READY").map(d => d.id).sort().join(",");
+  const scope = docs.filter(d => d.status === "COMPLETED").map(d => d.id).sort().join(",");
   // Never show an old reply again if a previously removed version becomes readable.
   if (answer && answer.scope !== scope) setAnswer(undefined);
   useEffect(() => {

@@ -20,7 +20,7 @@ logging:
 spring:
   servlet:
     multipart:
-      max-file-size: 8MB
+      max-file-size: ${DOCUMENT_MAX_BYTES:8388608}B
       max-request-size: 9MB
   config:
     import: optional:file:../.env[.properties]

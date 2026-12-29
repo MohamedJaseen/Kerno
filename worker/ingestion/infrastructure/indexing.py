@@ -1,7 +1,7 @@
 from psycopg.types.json import Jsonb
 
 from nexamind_shared.database import scoped
-from ingestion.domain.pages import Page
+from nexamind_shared.pages import Chunk
 from ingestion.application.processor import Job
 
 
@@ -44,7 +44,7 @@ class JobIndex:
                 db.execute("UPDATE documents SET status=%s WHERE organization_id=%s AND id=%s AND status='PROCESSING'",
                            ("UPLOADED" if retry else "FAILED", *self._document))
 
-    def finish(self, record, chunks: list[Page], vectors: list[list[float]]):
+    def finish(self, record, chunks: list[Chunk], vectors: list[list[float]]):
         with self.transaction() as db:
             if not db.execute("""
                 SELECT d.id FROM documents d JOIN ingestion_jobs j
@@ -58,9 +58,10 @@ class JobIndex:
                 cur.executemany("""
                     INSERT INTO document_chunks(organization_id,document_id,chunk_index,content,page_number,metadata,embedding)
                     VALUES(%s,%s,%s,%s,%s,%s,%s::vector)
-                    """, [(self.job.organizationId, self.job.documentId, i, page.text, page.number,
-                           Jsonb({"filename": record["filename"], "version": record["version"], "ocr": page.ocr}),
-                           str(vector)) for i, (page, vector) in enumerate(zip(chunks, vectors, strict=True))])
+                    """, [(self.job.organizationId, self.job.documentId, i, chunk.text, chunk.number,
+                           Jsonb({"filename": record["filename"], "version": record["version"], "ocr": chunk.ocr,
+                                  "start": chunk.start, "end": chunk.end}),
+                           str(vector)) for i, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))])
             db.execute("UPDATE ingestion_jobs SET status='COMPLETED',error_message=NULL,updated_at=now() "
                        "WHERE organization_id=%s AND document_id=%s AND id=%s", self._lease)
             db.execute("UPDATE documents SET status='READY' WHERE organization_id=%s AND id=%s", self._document)

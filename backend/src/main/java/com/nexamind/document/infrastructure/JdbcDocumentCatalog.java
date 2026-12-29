@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 class JdbcDocumentCatalog implements DocumentReader, DocumentWriter {
     private static final String SELECT = """
         SELECT d.id, d.knowledge_base_id, d.filename, d.mime_type, d.checksum, COALESCE(d.size_bytes,0) size_bytes,
-               d.version, d.status, d.created_at,
+               d.version, CASE WHEN d.status='READY' THEN 'COMPLETED' ELSE d.status END AS status, d.created_at,
                EXISTS(SELECT FROM document_permissions p WHERE p.organization_id=d.organization_id
                       AND p.document_id=d.id AND p.principal_type='ORG_ROLE'
                       AND p.principal_id='MEMBER' AND p.permission='READ') AS shared

@@ -6,6 +6,25 @@ The public API is documented in the [core reference](../README.md) and [document
 
 The durable queue `nexamind.ingest` carries UTF-8 JSON of at most 1,024 bytes matching [ingestion.schema.json](ingestion.schema.json). The tuple identifies a tenant, immutable document version and job. The worker rejects malformed events and extra fields before opening a database lease. It resolves storage metadata from that lease. Deliveries may repeat. Acknowledge only after completion, terminal failure or an already claimed/completed job. An original with a checksum mismatch fails permanently.
 
+## Internal document processing
+
+`POST /process` is private to FastAPI. Supply the same service bearer as `/answer` and a raw body of type `application/pdf` or `text/plain` (UTF-8). The endpoint handles only the bytes supplied in that request. It accepts no storage key, tenant ID, document ID or URL. It does not save, retrieve or index documents. Browsers upload through Spring; the worker uses the same parser and chunker locally to index authorized jobs.
+
+Example response for `Hello   team`:
+
+```json
+{
+  "pageCount": 1,
+  "requiresOcr": false,
+  "ocrPages": [],
+  "chunks": [{"index": 0, "page": 1, "text": "Hello team", "start": 0, "end": 10}]
+}
+```
+
+Page numbers start at 1. Chunk indexes start at 0. `start` is inclusive and `end` exclusive, in Unicode code points within the whitespace-normalized page. Image-only pages appear in `ocrPages`; a fully scanned file returns `requiresOcr: true` with an empty chunk list. Mixed documents include the text-layer chunks. Treat results with `requiresOcr: true` as incomplete.
+
+Failure responses: `401` for failed service authentication, `408` for an upload exceeding 15 seconds, `413` above the configured byte limit, `415` for an unsupported media type, `422` for empty, unreadable or over-limit content, and `429` when the processor is busy. One request at a time may use the PDF parser in each process.
+
 ## Internal retrieval
 
 `POST /answer` on FastAPI requires the internal bearer secret. Spring sends a nonblank `question` (maximum 1,500 characters) and `scope` containing UUIDs `organizationId`, `userId`, `knowledgeBaseId`, and `documentIds` (1–10,000 UUIDs). Unknown fields are rejected. Only Spring can grant this scope.

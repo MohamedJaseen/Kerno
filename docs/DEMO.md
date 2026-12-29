@@ -41,7 +41,7 @@ All paths below start with `/api/v1`. Supply `Authorization: Bearer …` and `X-
 
 | Request | Result |
 | --- | --- |
-| `POST /knowledge-bases/{base}/documents` | Multipart `file`; returns `202`. UTF-8 TXT/MD or PDF, 8 MiB max. Each upload is private. Reusing the same filename creates a new version. |
+| `POST /knowledge-bases/{base}/documents` | Multipart `file`; returns `202`. UTF-8 TXT/MD or PDF, 8 MiB by default. Each upload is private. Reusing the same filename creates a new version. Invalid input returns `400`; an oversized file returns `413`. |
 | `GET /knowledge-bases/{base}/documents` | Paginated visible versions and ingestion states. |
 | `GET /documents/{id}` or `GET /documents/{id}/download` | Metadata or an attachment. Storage keys are never returned. |
 | `PATCH /documents/{id}/permissions` | `{"shared":true}` grants read access to the member role for this version. `false` removes that grant. Older shared versions keep their own grants. |
@@ -54,9 +54,23 @@ All paths below start with `/api/v1`. Supply `Authorization: Bearer …` and `X-
 
 The retrieval scope supports up to 10,000 distinct readable ready filenames per base. An oversized scope returns `409` for operations that use it. Asking with no ready documents or changing the authorized scope during generation also returns `409`. Throttling returns `429`; provider outages return `503`. See [wire contracts](../contracts/README.md) and [delivery recovery](OPERATIONS.md).
 
-The worker supports up to 100 pages and 250,000 extracted characters. Form-feed characters separate text pages. PDF pages with no text layer use English Tesseract OCR. Semantic retrieval uses the CPU-quantized `sentence-transformers/all-MiniLM-L6-v2` model (Apache-2.0). The default local answer is an extracted sentence and uses no chat tokens. There is no hosted inference charge by default.
+Open **Document details** to inspect the upload time, MIME type, byte count and SHA-256 checksum. Document responses include `id`, `knowledgeBaseId`, `filename`, `mimeType`, `checksum`, `sizeBytes`, `version`, `status`, `shared` and `createdAt`. Poll `GET /documents/{id}` until `COMPLETED` or `FAILED`. The other states are `UPLOADED` and `PROCESSING`; a short job can finish between polls. The database still uses `READY` internally for successfully indexed documents.
+
+The worker supports up to 100 pages and 250,000 extracted characters. Form-feed characters separate text pages. The worker uses its existing English Tesseract adapter for image-only PDF pages. The [internal FastAPI processor](../contracts/README.md#internal-document-processing) reports which pages need OCR. Semantic retrieval uses the CPU-quantized `sentence-transformers/all-MiniLM-L6-v2` model (Apache-2.0). The default local answer is an extracted sentence and uses no chat tokens. There is no hosted inference charge by default.
 
 For generative answers configure `LLM_MODEL`, `LLM_BASE_URL` (HTTPS OpenAI-compatible endpoint ending in `/v1/`), `LLM_API_KEY`, `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` in the private stack environment. Recreate the affected services. Enabling this sends the question and selected private passages to the configured provider. Obtain data-processing approval first. Exact citation matching checks provenance; it cannot guarantee that every generated claim is entailed.
+
+## Document settings
+
+Set these values in `.demo/stack.env`, then run `node scripts/demo.mjs --up` from the repository root. For host-run Spring, use `.env`. Invalid limits fail startup.
+
+| Setting | Default | Allowed | Meaning |
+| --- | ---: | --- | --- |
+| `DOCUMENT_MAX_BYTES` | 8388608 | 1–8388608 | Per-file limit for new Spring uploads and internal FastAPI processing. The worker can still read older originals up to 8 MiB. |
+| `CHUNK_SIZE_CHARS` | 700 | 160–760 | Maximum cleaned characters in a chunk. The tokenizer can shorten this to fit MiniLM. |
+| `CHUNK_OVERLAP_PERCENT` | 12 | 0–25 | Percentage of each chunk repeated at the next boundary on that page. |
+
+Chunk settings apply to new jobs. Existing searchable versions retain their original chunks. Upload a new version to use a different setting; check its private sharing defaults before sharing it.
 
 ## Verify and stop
 
@@ -64,10 +78,12 @@ For generative answers configure `LLM_MODEL`, `LLM_BASE_URL` (HTTPS OpenAI-compa
 
 Each API smoke run creates an independent organization. For a browser check, run `node frontend/tests/browser-smoke.mjs` after seeding the demo and starting Next.js. It requires Playwright with Chromium installed; set `PLAYWRIGHT_PATH` to the absolute Playwright package directory if installed outside this project. It uses the first demo organization and deletes the temporary file it uploads.
 
+`--pdf` requires the verification image below. It generates a two-page PDF, checks a page-2 answer and verifies that an overlong text document fails processing. `--size-limit` tests an oversized upload. If you changed `DOCUMENT_MAX_BYTES`, export the same value in the smoke test shell. `--search-contract` also checks the private processing endpoint and the worker's persisted chunk metadata.
+
 ```sh
 docker build --target verification -f infrastructure/docker/ai.Dockerfile -t nexamind-tests:local .
 docker run --rm --network none --read-only --tmpfs /tmp:size=128m nexamind-tests:local
-node scripts/smoke.mjs --search-contract
+node scripts/smoke.mjs --search-contract --pdf --size-limit
 docker compose -p nexamind-demo --env-file .demo/stack.env -f docker-compose.yml -f infrastructure/docker/compose.pipeline.yml down
 ```
 

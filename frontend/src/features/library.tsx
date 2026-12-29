@@ -30,7 +30,7 @@ export function Library({ base, api }: { base: Entity; api: LibraryApi }) {
       <section className="panel">
         <div className="row apart"><h3>Documents <small>{docs.length}</small></h3>
           <button className="quiet" onClick={() => {setError(""); reload();}} disabled={busy}>Refresh</button></div>
-        <small>PDF, TXT or Markdown · 8 MiB max · Private by default</small>
+        <small>PDF, TXT or Markdown · Private by default</small>
         {busy && <p role="status">Working…</p>}
         {docs.length === 0 && <p className="empty">{loading ? "Loading documents…" : "Upload a document to start asking questions."}</p>}
         {docs.map(doc => {
@@ -38,7 +38,17 @@ export function Library({ base, api }: { base: Entity; api: LibraryApi }) {
             <div className="row apart">
               <strong>{doc.filename}</strong><span className={`badge ${doc.status}`}>{doc.status.toLowerCase()}</span>
             </div>
-            <small>Version {doc.version} · {Math.ceil(doc.sizeBytes / 1024)} KB · {doc.shared ? "Shared with members" : "Admins only"}</small>
+            <small>Version {doc.version} · {Math.ceil(doc.sizeBytes / 1024)} KiB · {doc.shared ? "Shared with members" : "Admins only"}</small>
+            <details className="file-details">
+              <summary>Document details</summary>
+              <dl>
+                <dt>Uploaded</dt><dd><time dateTime={doc.createdAt}>{new Date(doc.createdAt).toLocaleString()}</time></dd>
+                <dt>File type</dt><dd>{doc.mimeType}</dd>
+                <dt>Size</dt><dd>{doc.sizeBytes.toLocaleString()} bytes</dd>
+                <dt>SHA-256</dt><dd><code>{doc.checksum}</code></dd>
+              </dl>
+            </details>
+            {doc.status === "FAILED" && <p>Processing failed. Check that the file contains readable text, or retry if the service was unavailable.</p>}
             <div className="row actions">
               <button className="quiet" onClick={() => action(() => api.download(doc))}>Download</button>
               <button className="quiet" disabled={busy} onClick={() => action(() =>

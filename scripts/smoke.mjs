@@ -1,7 +1,8 @@
 import {readFileSync} from "node:fs";
-import {randomUUID} from "node:crypto";
-import {spawn} from "node:child_process";
+import {createHash, randomUUID} from "node:crypto";
+import {execFile, spawn} from "node:child_process";
 import {once} from "node:events";
+import {promisify} from "node:util";
 import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
 
@@ -36,29 +37,47 @@ const upload = (content, filename) => {
   form.append("file",new Blob([content]),filename);
   return form;
 };
+async function waitForStatus(path, expected) {
+  for (let i=0; i<60; i++) {
+    const {status} = await admin(path);
+    if (status === expected) return;
+    assert.ok(["UPLOADED", "PROCESSING"].includes(status), `Unexpected status: ${status}`);
+    await delay(1000);
+  }
+  assert.fail(`Timed out waiting for ${expected}`);
+}
 const text = "Northstar Labs • Employee handbook\fEmployees receive 27 days of paid annual leave per year. Unused leave expires in December.";
 await admin(`${base}/documents`, "POST",upload("not a PDF","forged.pdf"),400);
+await admin(`${base}/documents`, "POST",upload("%PDF-1.7\nno pages","broken.pdf"),400);
+await admin(`${base}/documents`, "POST",upload(" \n\t","empty.txt"),400);
+await admin(`${base}/documents`, "POST",upload("private","../escape.txt"),400);
+if (process.argv.includes("--size-limit")) {
+  const limit = Number(process.env.DOCUMENT_MAX_BYTES || 8388608);
+  assert.ok(Number.isInteger(limit) && limit > 0 && limit <= 8388608);
+  await admin(`${base}/documents`, "POST", upload(new Uint8Array(limit + 1), "oversize.txt"), 413);
+}
 const doc = await admin(`${base}/documents`,"POST",upload(text,"Guide.txt"),202);
 assert.equal(doc.version,1);
 assert.equal(doc.shared,false);
+assert.equal(doc.status,"UPLOADED");
+assert.equal(doc.checksum,createHash("sha256").update(text).digest("hex"));
+assert.equal(doc.sizeBytes,Buffer.byteLength(text));
+assert.equal(doc.mimeType,"text/plain");
 assert.ok(!("objectKey" in doc));
 const path = `/documents/${doc.id}`;
 assert.equal(await admin(path+"/download"),text);
 await reader(path+"/download","GET",undefined,404);
+await reader(path,"GET",undefined,404);
+await reader(path,"DELETE",undefined,403);
 await reader(`${base}/documents`,"POST",upload(text,"Other.txt"),403);
 await request("outsider",path,"GET",undefined,404,org);
 assert.equal((await reader(`${base}/documents`)).items.length,0);
 console.log("Private upload, integrity, input validation and tenant isolation passed.");
-for (let i=0; i<60; i++) {
-  const state = await admin(path);
-  assert.notEqual(state.status,"FAILED","worker rejected the sample");
-  if (state.status==="READY") break;
-  await delay(1000);
-}
-assert.equal((await admin(path)).status,"READY");
+await waitForStatus(path, "COMPLETED");
 const question = {question:"How many days of paid annual leave do employees receive?"};
 await reader(`${base}/questions`,"POST",question,409);
 await admin(path+"/permissions","PATCH",{shared:true});
+assert.equal(await reader(path+"/download"),text);
 const reply = await reader(`${base}/questions`,"POST",question);
 const citation = reply.result.citations[0];
 assert.equal(citation.page,2);
@@ -81,6 +100,7 @@ assert.equal((await reader(`${base}/messages`))[0].helpful,true);
 assert.equal((await reader(`${base}/usage`)).questions,1);
 assert.equal((await admin(`${base}/messages`)).length,0);
 await admin(path+"/permissions","PATCH",{shared:false});
+await reader(path+"/download","GET",undefined,404);
 await reader(`${base}/questions`,"POST",question,409);
 assert.ok(!(await reader(`${base}/messages`)).some(m=>m.role==="ASSISTANT"));
 const v2 = await admin(`${base}/documents`,"POST",upload("Revised "+text,"Guide.txt"),202);
@@ -88,3 +108,29 @@ assert.equal(v2.version,2);
 await admin(`/documents/${v2.id}`,"DELETE",undefined,204);
 await admin(`/documents/${v2.id}`,"GET",undefined,404);
 console.log("Feedback, usage, private history, revocation, versioning and deletion passed.");
+
+if (process.argv.includes("--pdf")) {
+  // Generate the same synthetic two-page PDF as the offline parser tests. No local file is saved.
+  const {stdout: pdf} = await promisify(execFile)("docker", [
+    "run", "--rm", "--network", "none", "--read-only", "nexamind-tests:local", "python", "-c",
+    "import sys; sys.path.insert(0, 'tests'); from test_processing import text_pdf; sys.stdout.buffer.write(text_pdf())",
+  ], {encoding: "utf8", timeout: 30000});
+  const file = await admin(`${base}/documents`, "POST", upload(pdf, "Pages.pdf"), 202);
+  const pdfPath = `/documents/${file.id}`;
+  try {
+    await waitForStatus(pdfPath, "COMPLETED");
+    assert.equal(await admin(pdfPath + "/download"), pdf);
+    await reader(pdfPath + "/download", "GET", undefined, 404);
+    const result = await admin(`${base}/questions`, "POST", {question:"Second page"});
+    assert.ok(result.result.citations.some(c => c.documentId === file.id && c.page === 2 && c.quote.includes("Second page")));
+  } finally {
+    await admin(pdfPath, "DELETE", undefined, 204);
+  }
+  const invalid = await admin(`${base}/documents`, "POST", upload("a\f".repeat(101), "TooManyPages.txt"), 202);
+  try {
+    await waitForStatus(`/documents/${invalid.id}`, "FAILED");
+  } finally {
+    await admin(`/documents/${invalid.id}`, "DELETE", undefined, 204);
+  }
+  console.log("PDF upload, download, page-2 citation, failed ingestion and cleanup passed.");
+}

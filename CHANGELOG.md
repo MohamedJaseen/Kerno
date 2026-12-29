@@ -1,5 +1,11 @@
 # Change log
 
+## Unreleased — Sessions 7 and 8
+
+- Public document status `READY` is now `COMPLETED`. Updated the workspace and smoke tests. Existing database rows and policies are unchanged.
+- Added configurable upload limits, stronger PDF, text and filename checks, and expandable file metadata.
+- Added authenticated FastAPI `POST /process` for extraction, chunk previews and scanned-page reporting. The worker and service share a configurable splitter with a MiniLM token limit. New chunk metadata includes page-relative offsets.
+
 ## Unreleased — engineering and layout
 
 - Moved `my-app` to `frontend` and promoted the active platform to the Git root. Renamed the Java namespace to `com.nexamind` and the Spring artifact to `backend/target/nexamind-api.jar`.

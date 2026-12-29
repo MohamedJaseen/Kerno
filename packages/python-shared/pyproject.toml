@@ -7,7 +7,7 @@ name = "nexamind-shared"
 version = "0.1.0"
 requires-python = ">=3.12"
 description = "Shared NexaMind embedding and tenant-scoped database adapters"
-dependencies = ["numpy", "onnxruntime", "tokenizers", "psycopg[binary]"]
+dependencies = ["numpy", "onnxruntime", "tokenizers", "psycopg[binary]", "pypdfium2"]
 
 [tool.setuptools]
 packages = ["nexamind_shared"]

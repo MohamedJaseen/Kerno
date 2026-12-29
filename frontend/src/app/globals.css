@@ -57,7 +57,11 @@ nav button { text-align:left; overflow-wrap:anywhere; }
 article,details { margin-top:18px; padding-top:18px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 summary { cursor:pointer; color:var(--teal); font-weight:620; font-size:14px; }
 .badge { border-radius:20px; color:#86500c; padding:3px 10px; background:#fff4d6; font-size:12px; text-transform:capitalize; }
-.READY { color:#186645; background:#e0f4e5; }
+.COMPLETED { color:#186645; background:#e0f4e5; }
+.file-details { border:0; padding:0; margin-top:8px; }
+.file-details dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 14px; padding:12px; background:#f6f8f5; font-size:13px; }
+.file-details dt { color:var(--muted); }
+.file-details dd { margin:0; }
 .FAILED,.error { background:#ffebe7; color:#932e24; }
 .error { padding:10px; border-radius:7px; }
 .danger { color:#a5352f; }
