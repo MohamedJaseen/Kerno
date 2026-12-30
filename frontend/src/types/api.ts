@@ -9,4 +9,8 @@ export type Document = {
 };
 export type Message = { id: string; role: string; content: string; helpful: boolean | null };
 export type Citation = { chunkId: string; documentId: string; page: number; quote: string };
+export type SearchHit = {
+  chunkId: string; documentId: string; documentName: string;
+  page: number | null; text: string; similarity: number;
+};
 export type Reply = { messageId: string; result: { answer: string; model: string; citations: Citation[] } };

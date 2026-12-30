@@ -1,4 +1,5 @@
 import asyncio
+import os
 import unittest
 from unittest.mock import AsyncMock, Mock
 from pathlib import Path
@@ -11,7 +12,7 @@ from app.infrastructure.chat import ChatCompletions
 from app.infrastructure.circuit import HostedCircuit
 from app.citations.validation import ExactQuotes
 from nexamind_shared.contracts import ProviderFailure
-from nexamind_shared.embedding import MiniLM
+from nexamind_shared.embedding import configured_encoder
 from app.generation.providers import Extractive, Generation
 from app.generation.prompts import grounded_prompt
 from app.reranking.hybrid import HybridReranker
@@ -33,7 +34,7 @@ class EmbeddingContract:
 
 class MiniLMTest(EmbeddingContract, unittest.TestCase):
     def setUp(self):
-        self.model = MiniLM(Path("models"))
+        self.model = configured_encoder(Path("models"), os.environ)
 
 
 class GenerationContract:

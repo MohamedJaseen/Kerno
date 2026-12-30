@@ -45,7 +45,7 @@ class ProcessingTest(unittest.TestCase):
     def setUp(self):
         self.processor = DocumentProcessing({"application/pdf": PdfParser(), "text/plain": TextParser()},
                                             PageChunks(), 8192)
-        self.client = TestClient(application(Mock(), "x" * 32, self.processor))
+        self.client = TestClient(application(Mock(), "x" * 32, self.processor, Mock()))
         self.addCleanup(self.client.close)
 
     def post(self, data, media_type="text/plain"):

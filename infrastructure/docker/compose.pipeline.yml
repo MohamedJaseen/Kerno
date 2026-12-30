@@ -52,6 +52,7 @@ services:
       context: .
       dockerfile: infrastructure/docker/ai.Dockerfile
       target: worker
+      args: {EMBEDDING_BACKEND: "${EMBEDDING_BACKEND:-onnx}"}
     environment:
       <<: [*db, *processing, *s3, *broker]
       DB_USER: nexamind_worker
@@ -68,6 +69,7 @@ services:
       context: .
       dockerfile: infrastructure/docker/ai.Dockerfile
       target: rag
+      args: {EMBEDDING_BACKEND: "${EMBEDDING_BACKEND:-onnx}"}
     networks: [internal, model_egress]
     environment:
       <<: [*db, *processing]
@@ -78,6 +80,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       REDIS_HOST: redis
       RETRIEVAL_STRATEGY: ${RETRIEVAL_STRATEGY:-hybrid}
+      SEARCH_MIN_SIMILARITY: ${SEARCH_MIN_SIMILARITY:-0.40}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}

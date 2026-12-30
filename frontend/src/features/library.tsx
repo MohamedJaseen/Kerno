@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { LibraryApi, Entity } from "@/services/client";
 import { Questions } from "./questions";
+import { DocumentSearch } from "./document-search";
 import { useDocuments } from "@/hooks/use-documents";
 
 export function Library({ base, api }: { base: Entity; api: LibraryApi }) {
   const {docs, loading, error: loadError, reload} = useDocuments(api);
+  const ready = docs.filter(doc => doc.status === "COMPLETED").map(doc => doc.id).sort().join(",");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function action(fn: () => Promise<unknown>) {
@@ -26,6 +28,7 @@ export function Library({ base, api }: { base: Entity; api: LibraryApi }) {
       </label>
     </div>
     {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
+    {ready && !loadError && <DocumentSearch key={`${base.id}:${ready}`} search={api.search}/>}
     <div className="columns">
       <section className="panel">
         <div className="row apart"><h3>Documents <small>{docs.length}</small></h3>

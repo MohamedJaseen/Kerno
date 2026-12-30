@@ -4,7 +4,7 @@ from uuid import UUID
 import re
 
 from app.domain.passage import Passage
-from nexamind_shared.contracts import EmbeddingProvider, ProviderFailure
+from nexamind_shared.contracts import EmbeddingProvider, ProviderFailure, checked_vectors
 
 
 class RetrievalStrategy(Protocol):
@@ -31,7 +31,7 @@ class SemanticSearch:
             return []
         if not query.strip():
             raise ValueError("Blank query")
-        vector, = self.encoder.encode([query])
+        vector, = checked_vectors(self.encoder.encode([query]), 1)
         return self.repository.nearest(org, docs, vector)
 
 

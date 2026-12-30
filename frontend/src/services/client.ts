@@ -1,5 +1,5 @@
 import { Client } from "@/lib/http";
-import type { Entity, Document, Message, Invite, Reply, Usage } from "@/types/api";
+import type { Entity, Document, Message, Invite, Reply, Usage, SearchHit } from "@/types/api";
 export type { Entity, Document, Message, Invite, Reply, Usage } from "@/types/api";
 
 function questions(http: Client, base: string) {
@@ -16,6 +16,8 @@ function library(http: Client, id: string) {
   const base = `/knowledge-bases/${id}`;
   return {
     list: (signal: AbortSignal) => http.all<Document>(`${base}/documents`, signal),
+    search: (query: string, signal: AbortSignal) =>
+      http.request<{results: SearchHit[]}>(`${base}/search`, "POST", {query}, signal),
     upload(file: File) {
       const data = new FormData();
       data.set("file", file);

@@ -15,6 +15,18 @@ try {
   await page.getByLabel("Access token").fill(readFileSync(new URL("../../.demo/admin.token", import.meta.url),"utf8"));
   await page.getByRole("button",{name:/Continue/}).click();
   await page.getByRole("heading",{name:"People handbook"}).waitFor();
+  const search = page.getByRole("region", {name:"Semantic search"});
+  const query = search.getByRole("searchbox");
+  await query.fill("How much vacation time do staff get?");
+  await search.getByRole("button", {name:"Search"}).click();
+  const match = search.locator("article").first();
+  await match.getByText("Guide.txt · Page 2").waitFor();
+  assert.match(await match.innerText(), /27 days/);
+  assert.match(await match.innerText(), /Cosine similarity: 0\.\d{3}/);
+  await query.fill("How do I repair a motorcycle engine?");
+  await query.press("Enter");
+  await search.getByText(/No close matches/).waitFor();
+  assert.equal(await search.locator("article").count(), 0);
   await page.getByLabel("Question").fill("How many days of paid annual leave do employees receive?");
   await page.getByRole("button",{name:/Ask a question/}).click();
   await page.getByText("Guide.txt · Page 2").waitFor();
@@ -49,7 +61,7 @@ try {
   await page.getByRole("button",{name:"Sign out"}).click();
   await page.getByLabel("Access token").waitFor();
   assert.deepEqual(errors,[]);
-  console.log("Browser: sign-in, question, evidence, feedback, upload, details, download, deletion, mobile width and sign-out passed.");
+  console.log("Browser: sign-in, semantic search, no matches, question, evidence, feedback, upload, details, download, deletion, mobile width and sign-out passed.");
 } finally {
   await browser.close();
 }

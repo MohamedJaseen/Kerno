@@ -27,6 +27,8 @@ The four application components use focused interfaces for document access, inde
 
 ## Private documents and question answering
 
+Use **Search documents by meaning** in a knowledge base or send `POST /api/v1/knowledge-bases/{base}/search` with `{"query":"How much vacation time do staff get?"}` and the usual bearer and organization headers. Search returns up to five authorized passages, each with its filename, page when available, and cosine similarity. See [Session 9: embeddings and pgvector](docs/sessions/09-embeddings.md) and [Session 10: semantic search](docs/sessions/10-search.md).
+
 See [Session 7: upload and management](docs/sessions/07-documents.md) and [Session 8: extraction and chunking](docs/sessions/08-processing.md) for the implementation flow, database fields, examples and interview questions. Check [NEXT_SESSION.md](NEXT_SESSION.md) before continuing the roadmap.
 
 Document responses use `UPLOADED`, `PROCESSING`, `COMPLETED` and `FAILED`. Clients that used `READY` should switch to `COMPLETED`. Set `DOCUMENT_MAX_BYTES`, `CHUNK_SIZE_CHARS` and `CHUNK_OVERLAP_PERCENT` as described in [the demo configuration](docs/DEMO.md#document-settings).
@@ -48,7 +50,7 @@ cd backend
 mvn verify
 ```
 
-No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V11. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises dispatch exhaustion, concurrent invitation acceptance and simultaneous administrator removals.
+No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V12. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises vector constraints, dispatch exhaustion, concurrent invitation acceptance and simultaneous administrator removals.
 
 ### Run the core API against a persistent development database
 

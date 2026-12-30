@@ -5,7 +5,7 @@ from typing import Protocol, TypedDict
 from uuid import UUID
 
 from nexamind_shared.pages import Chunk, ChunkingStrategy, DocumentParser
-from nexamind_shared.contracts import EmbeddingProvider, ProviderFailure
+from nexamind_shared.contracts import EmbeddingProvider, checked_vectors
 
 
 @dataclass(frozen=True)
@@ -59,9 +59,7 @@ class Processor:
             if hashlib.sha256(raw).hexdigest() != record["checksum"]:
                 raise ValueError("Object integrity check failed")
             chunks = self.chunks.split(parser.pages(raw))
-            vectors = self.encoder.encode([c.text for c in chunks])
-            if len(chunks) != len(vectors):
-                raise ProviderFailure("Incomplete embedding batch")
+            vectors = checked_vectors(self.encoder.encode([c.text for c in chunks]), len(chunks))
             index.finish(record, chunks, vectors)
             return True
         except Exception as error:

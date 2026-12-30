@@ -115,7 +115,7 @@ class HttpBoundaryTest(unittest.TestCase):
         scope = {k: str(uuid4()) for k in ("organizationId", "knowledgeBaseId", "userId")}
         scope["documentIds"] = [str(uuid4())]
         body = {"scope": scope, "question": "When?"}
-        with TestClient(application(service, token, Mock())) as client:
+        with TestClient(application(service, token, Mock(), Mock())) as client:
             self.assertEqual(client.post("/answer", json=body).status_code, 401)
             client.headers["Authorization"] = "Bearer " + token
             self.assertEqual(client.post("/answer", json={**body, "question": " "}).status_code, 422)

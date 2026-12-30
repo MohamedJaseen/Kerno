@@ -51,6 +51,10 @@ nav button { text-align:left; overflow-wrap:anywhere; }
 .setup h2 { margin-bottom: 28px; }
 .content { padding: 38px 3.4vw; max-width: 1580px; width:100%; margin:0 auto; }
 .heading { margin-bottom: 24px; }
+.document-search { margin-bottom:22px; }
+.document-search form { gap:8px; }
+.document-search input { flex:1 1 12rem; min-width:0; }
+.document-search article p { color:var(--ink); max-width:90ch; }
 .columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; align-items:start; }
 .upload { position:relative; overflow:hidden; }
 .upload input { opacity:0; position:absolute; inset:0; margin:0; cursor:pointer; }

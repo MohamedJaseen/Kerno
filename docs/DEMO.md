@@ -47,6 +47,7 @@ All paths below start with `/api/v1`. Supply `Authorization: Bearer …` and `X-
 | `PATCH /documents/{id}/permissions` | `{"shared":true}` grants read access to the member role for this version. `false` removes that grant. Older shared versions keep their own grants. |
 | `POST /documents/{id}/retry` | Requeue a failed ingestion. |
 | `DELETE /documents/{id}` | Delete metadata, chunks and jobs immediately; queue object deletion durably. |
+| `POST /knowledge-bases/{base}/search` | `{"query":"How much vacation time do staff get?"}` (nonblank, max 512 characters). Returns `{"results":[...]}` with up to five matching passages. See [example and scores](sessions/10-search.md). |
 | `POST /knowledge-bases/{base}/questions` | `{"question":"…"}` (1–1,500 characters) returns an answer, message ID and verified page excerpts. Only the latest readable ready version of each filename participates. An answer without citations is replaced with an abstention. |
 | `GET /knowledge-bases/{base}/messages` | Personal history, latest 50 messages. Answers are withheld if their original authorized version set is no longer readable. |
 | `POST /knowledge-bases/{base}/messages/{id}/feedback` | `{"helpful":true}` or `false` for a visible answer. |
@@ -72,9 +73,24 @@ Set these values in `.demo/stack.env`, then run `node scripts/demo.mjs --up` fro
 
 Chunk settings apply to new jobs. Existing searchable versions retain their original chunks. Upload a new version to use a different setting; check its private sharing defaults before sharing it.
 
+## Embeddings and semantic search
+
+Try **Search documents by meaning** in the seeded People handbook. Search for `How much vacation time do staff get?` to find the annual leave passage. An unrelated query such as `How do I repair a motorcycle engine?` should show no matches. Search reads the latest accessible completed version of each filename. It shares the 30-per-minute user and organization quota with questions. It creates no message or generation charge.
+
+The worker and FastAPI use the same pinned `sentence-transformers/all-MiniLM-L6-v2` snapshot. Both verify a real 384-dimensional embedding at startup. `EMBEDDING_BACKEND=onnx` is the existing quantized CPU default. To use the native Sentence Transformers library, run `python scripts/fetch_model.py --sentence-transformers`, set `EMBEDDING_BACKEND=sentence-transformers` in `.demo/stack.env` and run `node scripts/demo.mjs --up`. This rebuilds both images with CPU PyTorch and the extra verified weights. Allow additional memory and disk space. Both backends run offline. Quantization can change scores slightly. Use one backend consistently and reindex when changing models.
+
+`SEARCH_MIN_SIMILARITY` defaults to `0.40` and accepts values greater than zero through one. Raising it drops weaker results. Tune it with representative queries in your own documents. The smoke tests assume the default threshold. The search endpoint always uses pgvector cosine similarity, with no keyword fusion, reranking or generation.
+
+To run the same offline tests against the native backend after fetching its weights:
+
+```sh
+docker build --build-arg EMBEDDING_BACKEND=sentence-transformers --target verification -f infrastructure/docker/ai.Dockerfile -t nexamind-sdk-tests:local .
+docker run --rm --network none --read-only --tmpfs /tmp:size=128m nexamind-sdk-tests:local
+```
+
 ## Verify and stop
 
-`RETRIEVAL_STRATEGY` defaults to `hybrid`. Set it to `semantic` or `keyword` in `.demo/stack.env` and rerun `node scripts/demo.mjs --up` to change the retrieval service. Keyword search skips query embedding. Ingestion continues to index vectors in all modes. The `--search-contract` flag below exercises all three strategies in the running demo container without changing its settings.
+`RETRIEVAL_STRATEGY` applies only to question answering and defaults to `hybrid`. Set it to `semantic` or `keyword` in `.demo/stack.env` and rerun `node scripts/demo.mjs --up` to change how questions retrieve evidence. The `--search-contract` flag below checks all three question strategies, stored vector dimensions and norms, top-five semantic search and isolation between knowledge bases.
 
 Each API smoke run creates an independent organization. For a browser check, run `node frontend/tests/browser-smoke.mjs` after seeding the demo and starting Next.js. It requires Playwright with Chromium installed; set `PLAYWRIGHT_PATH` to the absolute Playwright package directory if installed outside this project. It uses the first demo organization and deletes the temporary file it uploads.
 

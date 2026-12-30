@@ -1,5 +1,10 @@
 # Change log
 
+## Unreleased — Sessions 9 and 10
+
+- Added a native Sentence Transformers option for MiniLM, startup and batch validation, and model names in new chunk metadata. Flyway V12 guards new embeddings and restricts the retrieval role's document reads.
+- Added semantic search in the workspace and at `POST /api/v1/knowledge-bases/{base}/search`. It returns up to five passages with cosine scores and rechecks access before reading text.
+
 ## Unreleased — Sessions 7 and 8
 
 - Public document status `READY` is now `COMPLETED`. Updated the workspace and smoke tests. Existing database rows and policies are unchanged.

@@ -74,10 +74,27 @@ await request("outsider",path,"GET",undefined,404,org);
 assert.equal((await reader(`${base}/documents`)).items.length,0);
 console.log("Private upload, integrity, input validation and tenant isolation passed.");
 await waitForStatus(path, "COMPLETED");
+const searchPath = `${base}/search`;
+const vacation = {query: "How much vacation time do staff get?"};
+await request("outsider", searchPath, "POST", vacation, 404, org);
+await reader(`/knowledge-bases/${randomUUID()}/search`, "POST", vacation, 404);
+assert.deepEqual(await reader(searchPath, "POST", vacation), {results: []});
+for (const query of ["  ", "x".repeat(513)]) await admin(searchPath, "POST", {query}, 400);
 const question = {question:"How many days of paid annual leave do employees receive?"};
 await reader(`${base}/questions`,"POST",question,409);
 await admin(path+"/permissions","PATCH",{shared:true});
 assert.equal(await reader(path+"/download"),text);
+const {results} = await reader(searchPath, "POST", vacation);
+assert.equal(results.length, 1);
+const first = results[0];
+assert.equal(first.documentName, "Guide.txt");
+assert.equal(first.documentId, doc.id);
+assert.equal(first.page, 2);
+assert.equal(first.text, text.split("\f")[1]);
+assert.ok(first.similarity >= 0.4 && first.similarity <= 1 && first.chunkId);
+assert.ok(!("embedding" in first));
+assert.deepEqual(await reader(searchPath, "POST", {query: "How do I repair a motorcycle engine?"}), {results: []});
+console.log("Semantic paraphrase matched page 2 at cosine", first.similarity.toFixed(3), "and unrelated search returned no hits.");
 const reply = await reader(`${base}/questions`,"POST",question);
 const citation = reply.result.citations[0];
 assert.equal(citation.page,2);
@@ -88,18 +105,36 @@ console.log("Asynchronous indexing and retrieval passed:",reply.result.model,cit
 if (process.argv.includes("--search-contract")) {
   // The demo reader has an active grant for this fixture at this point.
   // Let fetch process keep-alive timeouts while the model loads in Docker.
-  const check = spawn("docker", ["exec", "-i", "nexamind-demo-rag-1", "python", "-", org, doc.id], {
+  const check = spawn("docker", ["exec", "-i", "nexamind-demo-rag-1", "python", "-", org, doc.id, kb], {
     stdio: ["pipe", "inherit", "inherit"], timeout: 120000,
   });
   check.stdin.end(readFileSync(new URL("./search_contract.py", import.meta.url)));
   const [code] = await once(check, "close");
   assert.equal(code, 0, "Live search checks failed");
+  const other = `/knowledge-bases/${(await admin("/knowledge-bases","POST",{name:"Search checks"},201)).id}`;
+  const pages = Array.from({length:7}, (_, i) => `Vacation time for staff is ${20+i} days per year.`);
+  const many = await admin(`${other}/documents`, "POST", upload(pages.join("\f"), "Vacation.txt"), 202);
+  try {
+    await waitForStatus(`/documents/${many.id}`, "COMPLETED");
+    const ranked = (await admin(`${other}/search`, "POST", vacation)).results;
+    assert.equal(ranked.length, 5);
+    assert.equal(new Set(ranked.map(hit => hit.chunkId)).size, 5);
+    assert.ok(ranked.every((hit, i) => hit.documentId === many.id && hit.text === pages[hit.page-1]
+      && (i === 0 || hit.similarity <= ranked[i-1].similarity)));
+    assert.deepEqual((await admin(searchPath, "POST", vacation)).results.map(hit => hit.documentId), [doc.id]);
+    assert.deepEqual(await reader(`${other}/search`, "POST", vacation), {results: []});
+    console.log("Top five distinct passages in cosine order and knowledge-base isolation passed.");
+  } finally {
+    await admin(`/documents/${many.id}`, "DELETE", undefined, 204);
+    await admin(other, "DELETE", undefined, 204);
+  }
 }
 await reader(`${base}/messages/${reply.messageId}/feedback`,"POST",{helpful:true},204);
 assert.equal((await reader(`${base}/messages`))[0].helpful,true);
 assert.equal((await reader(`${base}/usage`)).questions,1);
 assert.equal((await admin(`${base}/messages`)).length,0);
 await admin(path+"/permissions","PATCH",{shared:false});
+assert.deepEqual(await reader(searchPath, "POST", vacation), {results: []});
 await reader(path+"/download","GET",undefined,404);
 await reader(`${base}/questions`,"POST",question,409);
 assert.ok(!(await reader(`${base}/messages`)).some(m=>m.role==="ASSISTANT"));

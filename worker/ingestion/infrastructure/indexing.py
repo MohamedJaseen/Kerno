@@ -1,6 +1,7 @@
 from psycopg.types.json import Jsonb
 
 from nexamind_shared.database import scoped
+from nexamind_shared.embedding import MODEL_NAME
 from nexamind_shared.pages import Chunk
 from ingestion.application.processor import Job
 
@@ -60,7 +61,7 @@ class JobIndex:
                     VALUES(%s,%s,%s,%s,%s,%s,%s::vector)
                     """, [(self.job.organizationId, self.job.documentId, i, chunk.text, chunk.number,
                            Jsonb({"filename": record["filename"], "version": record["version"], "ocr": chunk.ocr,
-                                  "start": chunk.start, "end": chunk.end}),
+                                  "start": chunk.start, "end": chunk.end, "embeddingModel": MODEL_NAME}),
                            str(vector)) for i, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))])
             db.execute("UPDATE ingestion_jobs SET status='COMPLETED',error_message=NULL,updated_at=now() "
                        "WHERE organization_id=%s AND document_id=%s AND id=%s", self._lease)

@@ -243,6 +243,37 @@ class TenantApiTest implements AuditLogContract {
     }
 
     @Test
+    void vectorStorageEnforcesDimensionsNormDocumentAndTenant() throws Exception {
+        String token = issuer.token("vector-storage");
+        String org = createOrg(token, "vector-storage");
+        UUID tenant = UUID.fromString(org);
+        UUID base = UUID.fromString(createBase(token, org));
+        UUID document = owner.queryForObject("""
+            INSERT INTO documents(organization_id,knowledge_base_id,filename,object_key)
+            VALUES (?,?,'Guide.txt','test/vector') RETURNING id
+            """, UUID.class, tenant, base);
+        String insert = """
+            INSERT INTO document_chunks(organization_id,document_id,chunk_index,content,embedding)
+            VALUES (?,?,0,'Paid leave',?::vector)
+            """;
+        String unit = "[1" + ",0".repeat(383) + "]";
+        for (String bad : new String[]{"[1,0]", "[0" + ",0".repeat(383) + "]", null}) {
+            assertThatThrownBy(() -> owner.update(insert, tenant, document, bad))
+                .isInstanceOf(DataAccessException.class);
+        }
+        assertThatThrownBy(() -> owner.update(insert, UUID.randomUUID(), document, unit))
+            .isInstanceOf(DataAccessException.class);
+        owner.update(insert, tenant, document, unit);
+        assertThatThrownBy(() -> owner.update(insert, tenant, document, unit))
+            .isInstanceOf(DataAccessException.class);
+        assertThat(owner.queryForObject("SELECT vector_dims(embedding) FROM document_chunks WHERE document_id=?",
+            Integer.class, document)).isEqualTo(384);
+        owner.update("DELETE FROM documents WHERE organization_id=? AND id=?", tenant, document);
+        assertThat(owner.queryForObject("SELECT count(*) FROM document_chunks WHERE document_id=?",
+            Integer.class, document)).isZero();
+    }
+
+    @Test
     void databaseEnforcesTenantContextAndProtectsNonemptyBases() throws Exception {
         String token = issuer.token("database");
         String org = createOrg(token, "database");

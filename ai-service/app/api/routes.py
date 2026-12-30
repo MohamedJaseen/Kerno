@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.application.answering import Answerer, Query, RateLimited
 from app.application.processing import DocumentProcessing
+from app.application.search import DocumentSearch
 from app.security.internal import internal_authentication
 
 
@@ -16,6 +17,11 @@ class Scope(BaseModel, extra="forbid", frozen=True):
     userId: UUID
     knowledgeBaseId: UUID
     documentIds: tuple[UUID, ...] = Field(min_length=1, max_length=10000)
+
+
+class SearchRequest(BaseModel, extra="forbid", frozen=True):
+    scope: Scope
+    query: str = Field(min_length=1, max_length=512, pattern=r"\S")
 
 
 class AnswerRequest(BaseModel, extra="forbid", frozen=True):
@@ -41,7 +47,8 @@ async def cancel_on_disconnect(request: Request, task: asyncio.Task):
             return
 
 
-def application(service: Answerer, token: str, processing: DocumentProcessing, lifespan=None):
+def application(service: Answerer, token: str, processing: DocumentProcessing,
+                documents: DocumentSearch, lifespan=None):
     authenticate = internal_authentication(token)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     # PDFium can process only one document at a time within a process.
@@ -68,9 +75,8 @@ def application(service: Answerer, token: str, processing: DocumentProcessing, l
             except ValueError:
                 raise HTTPException(422, "Empty, invalid or unreadable document") from None
 
-    @app.post("/answer", dependencies=[Depends(authenticate)])
-    async def answer(body: AnswerRequest, request: Request):
-        task = asyncio.create_task(service.answer(body.query()))
+    async def retrieve(request: Request, operation):
+        task = asyncio.create_task(operation)
         watcher = asyncio.create_task(cancel_on_disconnect(request, task))
         try:
             async with asyncio.timeout(42):
@@ -83,5 +89,15 @@ def application(service: Answerer, token: str, processing: DocumentProcessing, l
         finally:
             watcher.cancel()
             await asyncio.gather(watcher, return_exceptions=True)
+
+    @app.post("/answer", dependencies=[Depends(authenticate)])
+    async def answer(body: AnswerRequest, request: Request):
+        return await retrieve(request, service.answer(body.query()))
+
+    @app.post("/search", dependencies=[Depends(authenticate)])
+    async def search(body: SearchRequest, request: Request):
+        s = body.scope
+        matches = documents.search(s.organizationId, s.userId, s.knowledgeBaseId, s.documentIds, body.query)
+        return {"results": await retrieve(request, matches)}
 
     return app

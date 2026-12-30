@@ -9,5 +9,8 @@ requires-python = ">=3.12"
 description = "Shared NexaMind embedding and tenant-scoped database adapters"
 dependencies = ["numpy", "onnxruntime", "tokenizers", "psycopg[binary]", "pypdfium2"]
 
+[project.optional-dependencies]
+sentence-transformers = ["sentence-transformers==5.2.3", "transformers==4.57.6"]
+
 [tool.setuptools]
 packages = ["nexamind_shared"]

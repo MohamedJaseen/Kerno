@@ -8,7 +8,7 @@ import unittest
 class ArchitectureTest(unittest.TestCase):
     def test_provider_independent_modules_only_import_core_or_standard_library(self):
         core = {"nexamind_shared.contracts", "app.application.answering", "app.application.processing",
-                "app.retrieval.strategies",
+                "app.retrieval.strategies", "app.application.search",
                 "app.generation.providers", "app.citations.validation", "app.generation.prompts",
                 "app.reranking.hybrid", "app.domain.passage", "nexamind_shared.pages",
                 "nexamind_shared.chunking", "ingestion.application.processor"}

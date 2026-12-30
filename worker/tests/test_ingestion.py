@@ -101,3 +101,22 @@ class ProcessorTest(unittest.TestCase):
         with self.assertLogs(level="ERROR"):
             self.assertFalse(self.processor.process(self.lease))
         self.lease.finish.assert_not_called()
+
+    def test_bad_vectors_leave_the_existing_index_untouched(self):
+        for vector in ([1.] * 383, [0.] * 384, [2.] * 384, [float("nan")] * 384, [float("inf")] * 384):
+            self.encoder.encode.return_value = [vector]
+            with self.assertLogs(level="ERROR"):
+                self.assertFalse(self.processor.process(self.lease))
+            self.lease.fail.assert_called_with(True)
+        self.lease.finish.assert_not_called()
+
+    def test_valid_vectors_keep_chunk_order(self):
+        self.reader.read.return_value = b"alpha\fbeta"
+        self.record["checksum"] = hashlib.sha256(self.reader.read.return_value).hexdigest()
+        vectors = [[1.] + [0.] * 383, [0., 1.] + [0.] * 382]
+        self.encoder.encode.return_value = vectors
+        self.assertTrue(self.processor.process(self.lease))
+        self.encoder.encode.assert_called_once_with(["alpha", "beta"])
+        _, chunks, stored = self.lease.finish.call_args.args
+        self.assertEqual([c.number for c in chunks], [1, 2])
+        self.assertEqual(stored, vectors)

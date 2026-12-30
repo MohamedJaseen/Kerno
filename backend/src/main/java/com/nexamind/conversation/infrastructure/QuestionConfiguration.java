@@ -1,7 +1,6 @@
 package com.nexamind.conversation.infrastructure;
 
 import com.nexamind.analytics.domain.TokenPricing;
-import com.nexamind.retrieval.application.port.out.RetrievalPort;
 import com.nexamind.retrieval.infrastructure.FastApiRetrieval;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
@@ -24,7 +23,7 @@ class QuestionConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "nexamind.retrieval", havingValue = "fastapi", matchIfMissing = true)
-    RetrievalPort retrieval(@Value("${RAG_URL}") String url, @Value("${RAG_TOKEN}") String token) {
+    FastApiRetrieval retrieval(@Value("${RAG_URL}") String url, @Value("${RAG_TOKEN}") String token) {
         var endpoint = java.net.URI.create(url);
         if (endpoint.getHost() == null || endpoint.getUserInfo() != null || endpoint.getQuery() != null
             || endpoint.getFragment() != null || !java.util.Set.of("http", "https").contains(endpoint.getScheme())

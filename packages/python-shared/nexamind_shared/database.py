@@ -14,9 +14,9 @@ def connect():
 
 
 @contextmanager
-def scoped(db, org: UUID, docs: list[UUID], job: UUID | None = None):
+def scoped(db, org: UUID, docs: list[UUID], job: UUID | None = None, *, base: UUID | None = None):
     with db.transaction():
         db.execute("SELECT set_config('app.current_org_id',%s,true),set_config('app.document_ids',%s,true),"
-                   "set_config('app.job_id',%s,true)",
-                   (str(org), ",".join(map(str, docs)), str(job) if job else ""))
+                   "set_config('app.job_id',%s,true),set_config('app.knowledge_base_id',%s,true)",
+                   (str(org), ",".join(map(str, docs)), str(job) if job else "", str(base) if base else ""))
         yield db

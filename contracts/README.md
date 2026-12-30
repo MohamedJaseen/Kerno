@@ -25,6 +25,14 @@ Page numbers start at 1. Chunk indexes start at 0. `start` is inclusive and `end
 
 Failure responses: `401` for failed service authentication, `408` for an upload exceeding 15 seconds, `413` above the configured byte limit, `415` for an unsupported media type, `422` for empty, unreadable or over-limit content, and `429` when the processor is busy. One request at a time may use the PDF parser in each process.
 
+## Semantic search
+
+Public `POST /api/v1/knowledge-bases/{base}/search` requires the user bearer and `X-Organization-Id`. Send `{"query":"vacation time"}`. A blank or oversized query (over 512 characters) returns `400`. Spring derives the scope and calls the private `POST /search` with the service bearer, `query` and the same `scope` structure as `/answer` below.
+
+FastAPI returns `{"results":[{"chunkId":"…","documentId":"…","similarity":0.54}]}` in descending similarity order, breaking ties by chunk UUID. At most five distinct chunks meet the configured minimum. Only IDs and scores cross this internal boundary. Spring checks membership and document visibility again, then adds `documentName`, `page` (one-based or null) and `text` from the database to each result. Clients never supply the authorized document list.
+
+An empty readable set or no sufficiently similar passage yields `200 {"results":[]}`. A missing or inaccessible base returns `404`; changed access during retrieval can return `409`. Rate limits return `429`; unavailable providers or malformed provider results return `503`. No question, history or usage entry is created.
+
 ## Internal retrieval
 
 `POST /answer` on FastAPI requires the internal bearer secret. Spring sends a nonblank `question` (maximum 1,500 characters) and `scope` containing UUIDs `organizationId`, `userId`, `knowledgeBaseId`, and `documentIds` (1–10,000 UUIDs). Unknown fields are rejected. Only Spring can grant this scope.
