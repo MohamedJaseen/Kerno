@@ -1,6 +1,12 @@
 package com.nexamind;
 
 import com.nexamind.audit.application.port.out.AuditLogPort;
+import com.nexamind.authorization.application.port.out.TenantContext;
+import com.nexamind.conversation.application.port.out.ConversationStore;
+import com.nexamind.document.application.port.in.AuthorizedCorpus.Scope;
+import com.nexamind.retrieval.domain.Answer;
+import com.nexamind.shared.Conflict;
+import com.nexamind.shared.ResourceUnavailable;
 import com.nexamind.ingestion.application.port.out.OutboxRepository;
 import com.nexamind.audit.infrastructure.AuditLogContract;
 import java.net.URI;
@@ -78,6 +84,8 @@ class TenantApiTest implements AuditLogContract {
     @Autowired AuditLogPort audit;
     @Autowired OutboxRepository outbox;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired ConversationStore chats;
+    @Autowired TenantContext tenantContext;
     private final JdbcTemplate owner = new JdbcTemplate(new DriverManagerDataSource(
         db.getJdbcUrl(), db.getUsername(), db.getPassword()));
     private final HttpClient http = HttpClient.newHttpClient();
@@ -240,6 +248,60 @@ class TenantApiTest implements AuditLogContract {
         owner.update("UPDATE organizations SET status='SUSPENDED' WHERE id=?", id);
         request("GET", BASES, token, org, null, 404);
         assertThat(request("GET", ORGS, token, null, null, 200).get("items").size()).isZero();
+    }
+
+    @Test
+    void threadsKeepVerifiedExcerptsAndRejectStaleOrForeignWrites() throws Exception {
+        String token = issuer.token("chat-owner");
+        UUID org = UUID.fromString(createOrg(token, "chat-owner"));
+        UUID base = UUID.fromString(createBase(token, org.toString()));
+        UUID actor = owner.queryForObject("SELECT user_id FROM organization_members WHERE organization_id=?",
+            UUID.class, org);
+        UUID doc = owner.queryForObject("""
+            INSERT INTO documents(organization_id,knowledge_base_id,filename,object_key,status)
+            VALUES (?,?,'Handbook.txt','test/handbook','READY') RETURNING id
+            """, UUID.class, org, base);
+        UUID chunk = owner.queryForObject("""
+            INSERT INTO document_chunks(organization_id,document_id,chunk_index,page_number,content,embedding)
+            VALUES (?,?,0,2,'Leave expires in December.',?::vector) RETURNING id
+            """, UUID.class, org, doc, "[1" + ",0".repeat(383) + "]");
+        var scope = new Scope(org, actor, base, List.of(doc));
+        var tx = new TransactionTemplate(transactions);
+        var turn = tx.execute(s -> {
+            tenantContext.setTenant(org, actor);
+            var thread = chats.create(scope, null);
+            chats.create(scope, "Other");
+            assertThat(chats.list(scope, 10, 0)).hasSize(2);
+            return chats.prepare(scope, thread.id());
+        });
+        var fake = new Answer("July", List.of(new Answer.Citation(doc, chunk, 2, "July", .8, null)), "test", 0, 0);
+        assertThatThrownBy(() -> tx.execute(s -> {
+            tenantContext.setTenant(org, actor);
+            return chats.save(scope, turn, "When?", fake);
+        })).isInstanceOf(Conflict.class);
+        tx.executeWithoutResult(s -> {
+            tenantContext.setTenant(org, actor);
+            assertThat(chats.history(scope, turn.id(), 50, 0)).isEmpty();
+            var answer = new Answer("December", List.of(
+                new Answer.Citation(doc, chunk, 2, "December", .8, "invented.pdf")), "test", 0, 0);
+            var saved = chats.save(scope, turn, "When?", answer);
+            assertThat(saved.result().citations().getFirst().documentName()).isEqualTo("Handbook.txt");
+            assertThat(chats.history(scope, turn.id(), 50, 0).getFirst().citations())
+                .isEqualTo(saved.result().citations());
+            assertThat(chats.prepare(scope, turn.id()).previousQuestion()).isEqualTo("When?");
+            assertThatThrownBy(() -> chats.save(scope, turn, "Again", answer)).isInstanceOf(Conflict.class);
+            var other = new Scope(org, UUID.randomUUID(), base, List.of(doc));
+            assertThatThrownBy(() -> chats.prepare(other, turn.id())).isInstanceOf(ResourceUnavailable.class);
+            assertThatThrownBy(() -> chats.delete(other, turn.id())).isInstanceOf(ResourceUnavailable.class);
+            var revoked = new Scope(org, actor, base, List.of());
+            assertThat(chats.prepare(revoked, turn.id()).previousQuestion()).isNull();
+            assertThat(chats.history(revoked, turn.id(), 50, 0)).hasSize(1);
+            chats.delete(scope, turn.id());
+        });
+        assertThat(owner.queryForObject("SELECT count(*) FROM messages WHERE conversation_id=?",
+            Integer.class, turn.id())).isZero();
+        assertThat(owner.queryForObject("SELECT count(*) FROM message_citations WHERE chunk_id=?",
+            Integer.class, chunk)).isZero();
     }
 
     @Test

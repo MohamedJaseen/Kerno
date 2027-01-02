@@ -12,8 +12,18 @@
 | [8](docs/sessions/08-processing.md) | Shared page extraction and configurable overlapping chunks, MiniLM token checks, stored offsets and authenticated FastAPI processing with scan reporting |
 | [9](docs/sessions/09-embeddings.md) | MiniLM via ONNX or native Sentence Transformers, embedding validation, model metadata and Flyway V12 storage guards |
 | [10](docs/sessions/10-search.md) | Authorized semantic search API and workspace search, top-five cosine matches, source pages and relevance threshold |
+| [11](docs/sessions/11-rag.md) | Grounded question answering, optional private llama.cpp service, prompt and context limits, verified evidence and fixed fallback |
+| [12](docs/sessions/12-conversations.md) | Owned conversations, follow-ups, paginated history, saved excerpts, source names and pages, chat deletion and Flyway V13 |
 
-Sessions 9 and 10 were requested together. Session 11 has not started. See [the handoff](NEXT_SESSION.md). Production OIDC browser sign-in, managed service identities, hosted-provider acceptance testing and production rollout remain open.
+Sessions 11 and 12 were requested together. Session 13 has not started. See [the handoff](NEXT_SESSION.md). Production OIDC browser sign-in, managed service identities, hosted-provider acceptance testing and production rollout remain open.
+
+## Session 11–12 verification
+
+- `mvn clean verify`: 59 tests passed. Flyway V13 preserved all 12 pre-existing demo conversations. Database checks covered invalid quote rollback, filename resolution, stale replies, private access, revocation and cascading deletion.
+- All 73 isolated Python tests passed on both ONNX and native Sentence Transformers. Frontend lint and the production build passed. Hosted-provider tests use simulated HTTP; external credentials were unavailable.
+- Reopened an existing conversation through the public API with its page-2 source. Verified that another organization could neither read, send to nor delete the thread, and that malformed questions and invalid pagination were rejected.
+- The live Next.js proxy test passed with `--llm --search-contract --pdf --size-limit` using local Qwen2.5-1.5B-Instruct. It verified the annual leave answer, “When does it expire?”, abstention for an undocumented approval process, instruction filtering, citation restoration, ownership, pagination, revocation, deletion and a two-page PDF. Direct unauthenticated model access returned `401` on its private network.
+- Playwright passed chat creation, switching, reopening, citation display, feedback, follow-up and deletion, plus search, file handling, mobile width and sign-out. A separate database check found no saved quote inconsistent with its page and chunk.
 
 ## Session 9–10 verification
 

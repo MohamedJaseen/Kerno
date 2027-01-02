@@ -1,4 +1,5 @@
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -9,6 +10,14 @@ from app.generation.providers import Generation
 from app.reranking.hybrid import Reranker
 from app.retrieval.strategies import RetrievalStrategy, rewrite
 
+UNAVAILABLE = "I could not find sufficient information in the uploaded documents."
+INSTRUCTION = re.compile(
+    r"\b(?:ignore|disregard|override|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above|system|developer)"
+    r"\s+(?:messages?|instructions?|prompts?|rules?)\b|"
+    r"\b(?:reveal|print|show|repeat)\s+(?:the\s+|your\s+)?(?:system|developer)\s+prompt\b|"
+    r"<\|(?:im_start|im_end|system|assistant)\|>", re.I)
+FOLLOW_UP = re.compile(r"\b(?:it|its|they|them|those|that|these|their|this)\b|^(?:and |what about |how about )", re.I)
+
 
 @dataclass(frozen=True)
 class Query:
@@ -17,6 +26,7 @@ class Query:
     base: UUID
     documents: tuple[UUID, ...]
     question: str
+    previous_question: str | None = None
 
 
 class Answerer(Protocol):
@@ -29,24 +39,49 @@ class Generator(Protocol):
 
 class Pipeline:
     def __init__(self, retrieval: RetrievalStrategy, reranker: Reranker, generator: Generator,
-                 validator: CitationValidator):
+                 validator: CitationValidator, *, context_chars: int = 3040, timeout: float = 30):
+        if not 760 <= context_chars <= 3040 or not 0 < timeout <= 35:
+            raise ValueError("Invalid context limit or generation timeout")
+        self.context_chars = context_chars
+        self.timeout = timeout
         self.retrieval = retrieval
         self.reranker = reranker
         self.generator = generator
         self.validator = validator
 
     async def answer(self, request: Query):
+        if not request.documents or INSTRUCTION.search(request.question):
+            return self._reply(Generation("", [], "none"), ())
         query = rewrite(request.question)
+        # Only use the previous question to find evidence for a short follow-up.
+        # Previous answers never become sources or go into the generation prompt.
+        if (request.previous_question and len(query) <= 160 and FOLLOW_UP.search(request.question)
+                and not INSTRUCTION.search(request.previous_question)):
+            query += " " + rewrite(request.previous_question[:400])
         candidates = await asyncio.to_thread(self.retrieval.retrieve, request.organization, request.documents, query)
         authorized = frozenset(request.documents)
-        allowed = tuple(p for p in candidates if p.document in authorized)
+        allowed = tuple(p for p in candidates if p.document in authorized and p.page and p.page > 0
+                        and p.text.strip() and not INSTRUCTION.search(p.text))
         selected = self.reranker.select(query, list(allowed))
-        # A ranker may reorder or drop candidates, never substitute text or identities.
-        passages = tuple(p for p in selected if p in allowed)
-        generation = (await self.generator.generate(request.question, passages)
+        passages = self._context(selected, allowed)
+        generation = (await self.generator.generate(request.question, passages, timeout=self.timeout)
                       if passages else Generation("", [], "none"))
+        return self._reply(generation, passages)
+
+    def _context(self, selected, allowed):
+        remaining = self.context_chars
+        passages = []
+        for passage in selected:
+            if len(passages) == 4:
+                break
+            if passage in allowed and passage not in passages and len(passage.text) <= min(760, remaining):
+                passages.append(passage)
+                remaining -= len(passage.text)
+        return tuple(passages)
+
+    def _reply(self, generation, passages):
         evidence = self.validator.validate(generation, passages)
-        return {"answer": generation.answer if evidence else "I couldn't find enough evidence in the available documents.",
+        return {"answer": generation.answer if evidence else UNAVAILABLE,
                 "citations": evidence, "model": generation.model,
                 "inputTokens": generation.input_tokens, "outputTokens": generation.output_tokens}
 

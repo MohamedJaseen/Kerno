@@ -48,18 +48,41 @@ All paths below start with `/api/v1`. Supply `Authorization: Bearer …` and `X-
 | `POST /documents/{id}/retry` | Requeue a failed ingestion. |
 | `DELETE /documents/{id}` | Delete metadata, chunks and jobs immediately; queue object deletion durably. |
 | `POST /knowledge-bases/{base}/search` | `{"query":"How much vacation time do staff get?"}` (nonblank, max 512 characters). Returns `{"results":[...]}` with up to five matching passages. See [example and scores](sessions/10-search.md). |
-| `POST /knowledge-bases/{base}/questions` | `{"question":"…"}` (1–1,500 characters) returns an answer, message ID and verified page excerpts. Only the latest readable ready version of each filename participates. An answer without citations is replaced with an abstention. |
-| `GET /knowledge-bases/{base}/messages` | Personal history, latest 50 messages. Answers are withheld if their original authorized version set is no longer readable. |
+| `POST /knowledge-bases/{base}/conversations` | `201` creates a private conversation. Send `{}` or an optional `title` up to 120 characters. |
+| `GET /knowledge-bases/{base}/conversations` | Your conversations, most recently updated first. Accepts `page` and `size`. |
+| `POST /knowledge-bases/{base}/conversations/{id}/questions` | Send `{"question":"…"}` (1–1,500 characters). Returns `conversationId`, `messageId` and `result` with the grounded answer and verified citations. |
+| `GET /knowledge-bases/{base}/conversations/{id}/messages` | Newest messages first, with feedback and citations. Accepts `page` and `size`. Answers are withheld if their original authorized version set is no longer readable. |
+| `DELETE /knowledge-bases/{base}/conversations/{id}` | `204` deletes an owned chat, its messages and citation rows. Documents and usage totals remain. |
+| `POST /knowledge-bases/{base}/questions` | Compatibility path: same question and response format, saves to the user's default thread. |
+| `GET /knowledge-bases/{base}/messages` | Compatibility path: latest 50 visible messages in the default thread. |
 | `POST /knowledge-bases/{base}/messages/{id}/feedback` | `{"helpful":true}` or `false` for a visible answer. |
 | `GET /knowledge-bases/{base}/usage` | Personal organization totals for questions, generation tokens and estimated costs. |
 
-The retrieval scope supports up to 10,000 distinct readable ready filenames per base. An oversized scope returns `409` for operations that use it. Asking with no ready documents or changing the authorized scope during generation also returns `409`. Throttling returns `429`; provider outages return `503`. See [wire contracts](../contracts/README.md) and [delivery recovery](OPERATIONS.md).
+The retrieval scope supports up to 10,000 distinct readable ready filenames per base. An oversized scope, changed access during generation or a concurrent update to the selected thread returns `409`. Throttling returns `429`; provider outages return `503`. If no readable source supports the answer, the response is **I could not find sufficient information in the uploaded documents.** with an empty citation list. See [wire contracts](../contracts/README.md) and [delivery recovery](OPERATIONS.md).
 
 Open **Document details** to inspect the upload time, MIME type, byte count and SHA-256 checksum. Document responses include `id`, `knowledgeBaseId`, `filename`, `mimeType`, `checksum`, `sizeBytes`, `version`, `status`, `shared` and `createdAt`. Poll `GET /documents/{id}` until `COMPLETED` or `FAILED`. The other states are `UPLOADED` and `PROCESSING`; a short job can finish between polls. The database still uses `READY` internally for successfully indexed documents.
 
 The worker supports up to 100 pages and 250,000 extracted characters. Form-feed characters separate text pages. The worker uses its existing English Tesseract adapter for image-only PDF pages. The [internal FastAPI processor](../contracts/README.md#internal-document-processing) reports which pages need OCR. Semantic retrieval uses the CPU-quantized `sentence-transformers/all-MiniLM-L6-v2` model (Apache-2.0). The default local answer is an extracted sentence and uses no chat tokens. There is no hosted inference charge by default.
 
-For generative answers configure `LLM_MODEL`, `LLM_BASE_URL` (HTTPS OpenAI-compatible endpoint ending in `/v1/`), `LLM_API_KEY`, `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` in the private stack environment. Recreate the affected services. Enabling this sends the question and selected private passages to the configured provider. Obtain data-processing approval first. Exact citation matching checks provenance; it cannot guarantee that every generated claim is entailed.
+## LLM and private conversations
+
+For a real model on your own CPU, build the API and download MiniLM as above, then run these commands from the repository root:
+
+```sh
+python scripts/fetch_chat_model.py
+node scripts/demo.mjs --up --local-llm
+node scripts/smoke.mjs --llm
+```
+
+The first command checks the SHA-256 of the pinned [Qwen2.5-1.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) file (about 1.12 GB, Apache-2.0). The optional Compose overlay runs llama.cpp on a private network with a fresh random credential. It publishes no model port. Allow an additional 2,500 MiB for this service. The model loads into memory at startup. On Docker Desktop, a cold start can take several minutes. Use `--local-llm` each time you start this configuration. The ordinary `--up` command uses the configured hosted service or the existing lightweight sentence extractor when no LLM settings are present.
+
+For a hosted provider, set `LLM_MODEL`, `LLM_BASE_URL` (HTTPS OpenAI-compatible endpoint ending in `/v1/`), `LLM_API_KEY`, `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` in `.demo/stack.env` and use `node scripts/demo.mjs --up`. Obtain data-processing approval first: the provider receives the current question and selected private passages. Keep API keys out of Git, the browser and logs. Missing parts of the configuration fail startup. `--llm` checks for real generation token counts.
+
+`LLM_TIMEOUT_SECONDS` defaults to 30 (greater than 0 through 35). FastAPI allows 42 seconds overall, Spring allows 45 seconds for its response, the Next.js proxy allows 50 seconds and the browser allows 55 seconds. The local model handles one request at a time. If a busy CPU causes a `503`, let other intensive jobs finish before retrying.
+
+`RAG_CONTEXT_CHARS` defaults to 3,040 (760–3,040) for up to four complete passages. This is a character budget for source text; the chosen provider must also accommodate the question, instructions and output. The model selects exact excerpts to answer the question. Source verification guards against invented citations; a verified quotation can still be irrelevant or incomplete.
+
+Under **Ask NexaMind**, type a question to start a conversation or use **New chat**. Use **Conversation** to reopen a thread, expand the filename and page to verify a quote, and ask a follow-up. **Earlier messages** loads another 30 messages. **Delete chat** asks for confirmation. Only the owner can access the thread, including when other users administer the organization.
 
 ## Document settings
 
@@ -103,7 +126,7 @@ node scripts/smoke.mjs --search-contract --pdf --size-limit
 docker compose -p nexamind-demo --env-file .demo/stack.env -f docker-compose.yml -f infrastructure/docker/compose.pipeline.yml down
 ```
 
-Stop the Next.js process separately. Named volumes survive `down`. Preserve the matching `stack.env` and key. To rebuild the API first stop its container, rebuild the JAR, and run `node scripts/demo.mjs --up`. Do not attach this profile to a pre-migrated database without provisioning the Python roles and corresponding grants.
+For the optional local model, use `down --remove-orphans` instead of `down` on the dedicated `nexamind-demo` project to include the model container. Stop the Next.js process separately. Named volumes survive `down`. Preserve the matching `stack.env` and key. To rebuild the API first stop its container, rebuild the JAR, and rerun your selected startup command. Do not attach this profile to a pre-migrated database without provisioning the Python roles and corresponding grants.
 
 ## Deployment limits
 

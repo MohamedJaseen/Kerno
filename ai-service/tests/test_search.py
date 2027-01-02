@@ -104,7 +104,7 @@ class AnswerTest(unittest.IsolatedAsyncioTestCase):
         cache = RedisAnswerCache(Mock(), "hybrid")
         key = cache.key(self.query)
         for field, value in [("organization", uuid4()), ("user", uuid4()), ("base", uuid4()),
-                             ("documents", (uuid4(),)), ("question", "New question")]:
+                             ("documents", (uuid4(),)), ("question", "New question"), ("previous_question", "Topic")]:
             self.assertNotEqual(key, cache.key(replace(self.query, **{field: value})))
         self.assertNotEqual(key, RedisAnswerCache(Mock(), "keyword").key(self.query))
 

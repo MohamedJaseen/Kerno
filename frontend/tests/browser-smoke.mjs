@@ -10,7 +10,7 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  page.setDefaultTimeout(35000);
+  page.setDefaultTimeout(55000);
   await page.goto("http://127.0.0.1:3000");
   await page.getByLabel("Access token").fill(readFileSync(new URL("../../.demo/admin.token", import.meta.url),"utf8"));
   await page.getByRole("button",{name:/Continue/}).click();
@@ -33,6 +33,26 @@ try {
   assert.match(await page.locator("mark").first().innerText(), /27 days/);
   await page.getByRole("button", {name:"Yes",exact:true}).click();
   await page.locator("button.selected", {hasText:"Yes"}).waitFor();
+  const threads = page.getByRole("combobox",{name:"Conversation",exact:true});
+  const original = await threads.inputValue();
+  assert.ok(original);
+  await page.getByRole("button", {name:/New chat/}).click();
+  await page.getByText("Guide.txt · Page 2").waitFor({state:"detached"});
+  const second = await threads.inputValue();
+  assert.ok(second && second !== original);
+  await threads.selectOption(original);
+  await page.getByText("Guide.txt · Page 2").waitFor();
+  assert.match(await page.locator("mark").first().innerText(), /27 days/);
+  await page.getByLabel("Question").fill("When does unused leave expire?");
+  await page.getByRole("button",{name:/Ask a question/}).click();
+  await page.locator(".answer").nth(1).filter({hasText:/December/}).waitFor();
+  assert.equal(await page.locator(".answer").count(),2);
+  for (const id of [original, second]) {
+    await threads.selectOption(id);
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button",{name:"Delete chat"}).click();
+    await threads.locator(`option[value="${id}"]`).waitFor({state:"detached"});
+  }
   const draft = "Keep this draft while the readable document set changes.";
   await page.getByLabel("Question").fill(draft);
   const name = `UI-${randomUUID()}.txt`;
@@ -61,7 +81,7 @@ try {
   await page.getByRole("button",{name:"Sign out"}).click();
   await page.getByLabel("Access token").waitFor();
   assert.deepEqual(errors,[]);
-  console.log("Browser: sign-in, semantic search, no matches, question, evidence, feedback, upload, details, download, deletion, mobile width and sign-out passed.");
+  console.log("Browser: search, new chat, resume, citations, follow-up, feedback, chat deletion, files, mobile width and sign-out passed.");
 } finally {
   await browser.close();
 }

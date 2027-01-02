@@ -37,7 +37,12 @@ for (const subject of ["admin", "reader", "outsider"]) {
 }
 console.log("Refreshed two-hour local tokens in .demo/. Keep that directory private.");
 if (process.argv.includes("--up")) {
+  const local = process.argv.includes("--local-llm");
+  const env = {...process.env};
+  if (local) env.LOCAL_LLM_KEY = randomBytes(32).toString("hex");
   execFileSync("docker", ["compose","-p","nexamind-demo","--env-file",".demo/stack.env",
-    "-f","docker-compose.yml","-f","infrastructure/docker/compose.pipeline.yml","up","-d","--build","--wait","--wait-timeout","480"],
-    {cwd: fileURLToPath(new URL("../", import.meta.url)), stdio:"inherit"});
+    "-f","docker-compose.yml","-f","infrastructure/docker/compose.pipeline.yml",
+    ...(local ? ["-f","infrastructure/docker/compose.local-llm.yml"] : []),
+    "up","-d","--build","--wait","--wait-timeout","480"],
+    {cwd: fileURLToPath(new URL("../", import.meta.url)), env, stdio:"inherit"});
 }

@@ -1,12 +1,17 @@
 import { Client } from "@/lib/http";
-import type { Entity, Document, Message, Invite, Reply, Usage, SearchHit } from "@/types/api";
+import type { Entity, Document, Message, Invite, Reply, Usage, SearchHit, Conversation, Page } from "@/types/api";
 export type { Entity, Document, Message, Invite, Reply, Usage } from "@/types/api";
 
 function questions(http: Client, base: string) {
+  const threads = `${base}/conversations`;
   return {
-    ask: (question: string, signal: AbortSignal) =>
-      http.request<Reply>(`${base}/questions`, "POST", {question}, signal),
-    history: () => http.request<Message[]>(`${base}/messages`),
+    conversations: (signal: AbortSignal) => http.all<Conversation>(threads, signal),
+    create: (signal: AbortSignal) => http.request<Conversation>(threads, "POST", {}, signal),
+    remove: (thread: string) => http.send(`${threads}/${thread}`, "DELETE"),
+    ask: (thread: string, question: string, signal: AbortSignal) =>
+      http.request<Reply>(`${threads}/${thread}/questions`, "POST", {question}, signal),
+    history: (thread: string, page: number, signal: AbortSignal) =>
+      http.request<Page<Message>>(`${threads}/${thread}/messages?page=${page}&size=30`, "GET", undefined, signal),
     usage: () => http.request<Usage>(`${base}/usage`),
     feedback: (id: string, helpful: boolean) => http.send(`${base}/messages/${id}/feedback`, "POST", {helpful}),
   };

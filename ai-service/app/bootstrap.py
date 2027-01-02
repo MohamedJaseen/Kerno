@@ -42,10 +42,15 @@ def create_app():
     validate_database(os.environ, "nexamind_rag")
     require(os.environ, "REDIS_HOST", "REDIS_PASSWORD", "RAG_TOKEN")
     mode = os.getenv("RETRIEVAL_STRATEGY", "hybrid")
+    timeout = float(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+    context_chars = int(os.getenv("RAG_CONTEXT_CHARS", "3040"))
     model = os.getenv("LLM_MODEL", "").strip()
     if model or os.getenv("LLM_BASE_URL") or os.getenv("LLM_API_KEY"):
         require(os.environ, "LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY")
-        validate_endpoint(os.environ["LLM_BASE_URL"])
+        url = os.environ["LLM_BASE_URL"]
+        validate_endpoint(url, allow_http=url == "http://local-llm:8080/v1/")
+        if any(c.isspace() for c in os.environ["LLM_API_KEY"]):
+            raise ValueError("Invalid LLM_API_KEY")
     processing = DocumentProcessing({"application/pdf": PdfParser(), "text/plain": TextParser()},
                                     configured_chunks(Path("models"), os.environ),
                                     int(os.getenv("DOCUMENT_MAX_BYTES", "8388608")))
@@ -54,16 +59,16 @@ def create_app():
     retrieval = search(mode, repository, encoder)
     client = None
     if model:
-        url = os.environ["LLM_BASE_URL"]
-        client = httpx.AsyncClient(base_url=url, timeout=30, trust_env=False,
+        client = httpx.AsyncClient(base_url=url, timeout=timeout, trust_env=False,
                                    headers={"Authorization": "Bearer " + os.environ["LLM_API_KEY"]})
         generator = HostedCircuit(ChatCompletions(client, model, grounded_prompt))
     else:
         generator = Extractive()
     redis = Redis(host=os.environ["REDIS_HOST"], password=os.environ["REDIS_PASSWORD"],
                   socket_timeout=3, socket_connect_timeout=3)
-    namespace = json.dumps(["v2", mode, model, os.getenv("LLM_BASE_URL", "") if model else ""])
-    pipeline = Pipeline(retrieval, HybridReranker(), generator, ExactQuotes())
+    namespace = json.dumps(["v3", mode, model, context_chars, os.getenv("LLM_BASE_URL", "") if model else ""])
+    pipeline = Pipeline(retrieval, HybridReranker(), generator, ExactQuotes(),
+                        context_chars=context_chars, timeout=timeout)
     limiter = RedisRateLimiter(redis)
     service = CachedAnswers(pipeline, RedisAnswerCache(redis, namespace), limiter)
     documents = DocumentSearch(repository, encoder, limiter, float(os.getenv("SEARCH_MIN_SIMILARITY", "0.40")))

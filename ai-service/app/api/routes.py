@@ -27,6 +27,7 @@ class SearchRequest(BaseModel, extra="forbid", frozen=True):
 class AnswerRequest(BaseModel, extra="forbid", frozen=True):
     scope: Scope
     question: str = Field(min_length=1, max_length=1500)
+    previousQuestion: str | None = Field(default=None, max_length=400)
 
     @field_validator("question")
     @classmethod
@@ -37,7 +38,7 @@ class AnswerRequest(BaseModel, extra="forbid", frozen=True):
 
     def query(self) -> Query:
         s = self.scope
-        return Query(s.organizationId, s.userId, s.knowledgeBaseId, s.documentIds, self.question)
+        return Query(s.organizationId, s.userId, s.knowledgeBaseId, s.documentIds, self.question, self.previousQuestion)
 
 
 async def cancel_on_disconnect(request: Request, task: asyncio.Task):

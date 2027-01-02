@@ -33,8 +33,16 @@ FastAPI returns `{"results":[{"chunkId":"…","documentId":"…","similarity":0.
 
 An empty readable set or no sufficiently similar passage yields `200 {"results":[]}`. A missing or inaccessible base returns `404`; changed access during retrieval can return `409`. Rate limits return `429`; unavailable providers or malformed provider results return `503`. No question, history or usage entry is created.
 
+## Conversations
+
+All paths are under `/api/v1/knowledge-bases/{base}` with an authenticated user and `X-Organization-Id`. `POST /conversations` accepts an optional `title` (up to 120 characters) and returns `201` with `id`, `title`, `createdAt`, `updatedAt`. `GET /conversations` lists owned threads. `GET /conversations/{id}/messages` returns `id`, `role`, `content`, `createdAt`, `helpful` and `citations` per message. Both lists are newest first and paginated. `DELETE /conversations/{id}` returns `204`. A missing, foreign or inaccessible thread returns `404`.
+
+Both lists accept zero-based `page` (default 0) and `size` (1–100, default 20 conversations or 50 messages). They return `items`, `page`, `size` and `hasNext`.
+
+`POST /conversations/{id}/questions` accepts `{"question":"…"}` and returns `conversationId`, `messageId` (the assistant message) and `result` as below. The public API adds the database `documentName` to each citation. A stale turn or authorization change can return `409`. The original `/questions` and `/messages` paths address the default conversation. Use the explicit conversation ID for follow-up context and revision checks. Older citations without stored excerpts display the original verified chunk.
+
 ## Internal retrieval
 
-`POST /answer` on FastAPI requires the internal bearer secret. Spring sends a nonblank `question` (maximum 1,500 characters) and `scope` containing UUIDs `organizationId`, `userId`, `knowledgeBaseId`, and `documentIds` (1–10,000 UUIDs). Unknown fields are rejected. Only Spring can grant this scope.
+`POST /answer` on FastAPI requires the internal bearer secret. Spring sends a nonblank `question` (maximum 1,500 characters) and `scope` containing UUIDs `organizationId`, `userId`, `knowledgeBaseId`, and `documentIds` (1–10,000 UUIDs). The optional `previousQuestion` (up to 400 characters) comes from the owned thread and is used only to retrieve passages for short follow-ups. Unknown fields are rejected. Only Spring can grant this scope.
 
-Success is JSON with `answer`, `model`, nonnegative `inputTokens` and `outputTokens`, and `citations` (0–4). Each citation carries `documentId`, `chunkId`, `page` (one-based), a verbatim `quote` of at most 760 characters and a finite `score`. An empty evidence list produces an abstention. Cached responses report zero generation tokens. A malformed scope returns `422`, failed authentication `401`, throttling `429` and unavailable providers `503`. The browser never calls this endpoint.
+Success is JSON with `answer`, `model`, nonnegative `inputTokens` and `outputTokens`, and `citations` (0–4). Each citation carries `documentId`, `chunkId`, `page` (one-based), a verbatim `quote` of at most 760 characters and a finite `score`. Unsupported answers return `I could not find sufficient information in the uploaded documents.` and `citations: []`. Cached responses report zero generation tokens. A malformed scope returns `422`, failed authentication `401`, throttling `429` and unavailable providers `503`. The browser never calls this endpoint.

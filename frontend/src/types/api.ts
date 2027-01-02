@@ -7,10 +7,13 @@ export type Document = {
   status: "COMPLETED" | "PROCESSING" | "UPLOADED" | "FAILED"; sizeBytes: number;
   mimeType: string; checksum: string; createdAt: string;
 };
-export type Message = { id: string; role: string; content: string; helpful: boolean | null };
-export type Citation = { chunkId: string; documentId: string; page: number; quote: string };
+export type Conversation = { id: string; title: string; createdAt: string; updatedAt: string };
+export type Message = {
+  id: string; role: string; content: string; helpful: boolean | null; createdAt: string; citations: Citation[];
+};
+export type Citation = { chunkId: string; documentId: string; documentName: string; page: number; quote: string };
 export type SearchHit = {
   chunkId: string; documentId: string; documentName: string;
   page: number | null; text: string; similarity: number;
 };
-export type Reply = { messageId: string; result: { answer: string; model: string; citations: Citation[] } };
+export type Reply = { conversationId: string; messageId: string; result: { answer: string; model: string; citations: Citation[] } };

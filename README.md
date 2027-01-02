@@ -27,6 +27,8 @@ The four application components use focused interfaces for document access, inde
 
 ## Private documents and question answering
 
+Use **Ask NexaMind** to start or resume a private chat. Expand a filename and page to check the source excerpt. The [local LLM guide](docs/DEMO.md#llm-and-private-conversations) covers CPU inference and hosted credentials. See [Session 11: grounded answers](docs/sessions/11-rag.md) and [Session 12: conversations and citations](docs/sessions/12-conversations.md) for the design and interview questions.
+
 Use **Search documents by meaning** in a knowledge base or send `POST /api/v1/knowledge-bases/{base}/search` with `{"query":"How much vacation time do staff get?"}` and the usual bearer and organization headers. Search returns up to five authorized passages, each with its filename, page when available, and cosine similarity. See [Session 9: embeddings and pgvector](docs/sessions/09-embeddings.md) and [Session 10: semantic search](docs/sessions/10-search.md).
 
 See [Session 7: upload and management](docs/sessions/07-documents.md) and [Session 8: extraction and chunking](docs/sessions/08-processing.md) for the implementation flow, database fields, examples and interview questions. Check [NEXT_SESSION.md](NEXT_SESSION.md) before continuing the roadmap.
@@ -50,7 +52,7 @@ cd backend
 mvn verify
 ```
 
-No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V12. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises vector constraints, dispatch exhaustion, concurrent invitation acceptance and simultaneous administrator removals.
+No `.env`, hosted identity provider or existing database is required. Testcontainers starts a disposable pgvector database, creates the runtime role, and runs migrations V1–V13. `TenantApiTest` starts the real HTTP server and uses a temporary signing key and loopback JWKS endpoint. It checks token validation, onboarding and rollback, pagination, role and status changes, cross-organization requests, audit events, deletion rules and database row security on a reused connection. It also exercises conversation ownership and citations, vector constraints, dispatch exhaustion, concurrent invitation acceptance and simultaneous administrator removals.
 
 ### Run the core API against a persistent development database
 

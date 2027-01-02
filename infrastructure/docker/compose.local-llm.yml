@@ -1,0 +1,44 @@
+# Optional CPU model. Only FastAPI shares this network with the model server.
+services:
+  local-llm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:78a923e719db95803ffc5d1ab7f2c34e75eaebf12aad0d22e4eeb2ecc6d1c97c
+    user: "10001"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [generation]
+    mem_limit: 2500m
+    environment:
+      LLAMA_API_KEY: ${LOCAL_LLM_KEY:?Start with node scripts/demo.mjs --up --local-llm}
+    volumes:
+      - type: bind
+        source: ./models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+        target: /model.gguf
+        read_only: true
+        bind: {create_host_path: false}
+    command: ["-m", "/model.gguf", "--alias", "qwen2.5-1.5b-instruct", "--host", "0.0.0.0",
+              "--port", "8080", "--ctx-size", "8192", "--parallel", "1", "--threads", "3",
+              "--load-mode", "none", "--no-webui", "--no-slots", "--log-disable"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      start_period: 300s
+      retries: 20
+  rag:
+    networks: !override [internal, generation]
+    environment:
+      LLM_MODEL: qwen2.5-1.5b-instruct
+      LLM_BASE_URL: http://local-llm:8080/v1/
+      LLM_API_KEY: ${LOCAL_LLM_KEY}
+    depends_on:
+      local-llm: {condition: service_healthy}
+  api:
+    environment:
+      INPUT_USD_PER_MILLION: "0"
+      OUTPUT_USD_PER_MILLION: "0"
+networks:
+  generation:
+    internal: true

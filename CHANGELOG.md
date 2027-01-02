@@ -1,5 +1,10 @@
 # Change log
 
+## Unreleased — Sessions 11 and 12
+
+- Added a private local llama.cpp option, bounded RAG context, checks for instruction overrides, and verified extractive answers. Insufficient evidence, including an empty readable corpus, now returns the requested fallback with HTTP 200.
+- Added private conversations, history pagination, saved source excerpts and chat deletion. Flyway V13 preserves the previous default threads and adds revision checks. Existing question and history routes continue to use the default thread.
+
 ## Unreleased — Sessions 9 and 10
 
 - Added a native Sentence Transformers option for MiniLM, startup and batch validation, and model names in new chunk metadata. Flyway V12 guards new embeddings and restricts the retrieval role's document reads.

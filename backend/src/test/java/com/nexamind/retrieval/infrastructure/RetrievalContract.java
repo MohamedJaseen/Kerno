@@ -48,7 +48,7 @@ interface RetrievalContract {
         var query = query();
         var answer = provider(Outcome.UNSUPPORTED, query).ask(query);
         assertThat(answer.citations()).isEmpty();
-        assertThat(answer.answer()).contains("enough evidence").doesNotContain("August");
+        assertThat(answer.answer()).isEqualTo("I could not find sufficient information in the uploaded documents.");
     }
 
     @Test

@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // Allow Spring to report provider timeouts before the browser's 55s deadline.
+  experimental: {proxyTimeout: 50_000},
   async rewrites() {
     const url = new URL(process.env.NEXAMIND_API_ORIGIN ?? `http://127.0.0.1:${process.env.SERVER_PORT ?? 8080}`);
     const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);

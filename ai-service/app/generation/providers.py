@@ -28,7 +28,7 @@ class TextGenerator(ABC):
                 # Give cancellation and an already expired deadline priority even for CPU-only providers.
                 await asyncio.sleep(0)
                 value = await self._generate(question, passages)
-                if (not isinstance(value.answer, str) or not value.answer.strip()
+                if (not isinstance(value.answer, str) or not value.answer.strip() or len(value.answer) > 4000
                         or not isinstance(value.model, str) or not value.model.strip()
                         or any(type(t) is not int or t < 0 for t in (value.input_tokens, value.output_tokens))
                         or not isinstance(value.evidence, list)

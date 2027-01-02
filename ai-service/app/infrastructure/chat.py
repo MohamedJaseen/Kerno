@@ -10,6 +10,20 @@ from app.retrieval.strategies import Passage
 Prompt = Callable[[str, tuple[Passage, ...]], list[dict[str, str]]]
 
 
+def _evidence(items: list, passages: tuple[Passage, ...]) -> list[tuple[int, str]]:
+    evidence = []
+    for item in items:
+        if isinstance(item, str):
+            # Some models return a bare quote. Never guess between matching passages.
+            matches = [i for i, passage in enumerate(passages) if item in passage.text]
+            if not item.strip() or len(matches) != 1:
+                return []
+            evidence.append((matches[0], item))
+        else:
+            evidence.append((item["source"], item["quote"]))
+    return evidence
+
+
 class ChatCompletions(TextGenerator):
     def __init__(self, client: httpx.AsyncClient, model: str, prompt: Prompt):
         self.client = client
@@ -26,9 +40,11 @@ class ChatCompletions(TextGenerator):
             result = response.json()
             payload = json.loads(result["choices"][0]["message"]["content"])
             usage = result["usage"]
-            if not isinstance(payload["evidence"], list):
+            if not isinstance(payload["evidence"], list) or len(payload["evidence"]) > 4:
                 raise ProviderFailure("Invalid evidence")
-            return Generation(payload["answer"], [(x["source"], x["quote"]) for x in payload["evidence"]],
-                              self.model, usage["prompt_tokens"], usage["completion_tokens"])
+            evidence = _evidence(payload["evidence"], passages)
+            # Quote-only responses avoid inventing a second, unsupported version of the answer.
+            answer = payload.get("answer", "\n".join(quote for _, quote in evidence)) if evidence else "unknown"
+            return Generation(answer, evidence, self.model, usage["prompt_tokens"], usage["completion_tokens"])
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
             raise ProviderFailure("Chat provider unavailable or invalid response") from exc
